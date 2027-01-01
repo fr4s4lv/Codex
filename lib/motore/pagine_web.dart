@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'contenuto.dart';
 import 'documento.dart';
 import 'oggetti.dart';
 import 'pagine.dart';
@@ -71,10 +72,12 @@ extension PagineWeb on PdfDocumento {
       }
       // fasce verticali occupate dal testo (non si taglia in mezzo a una riga)
       final righe = <(double, double)>[];
+      final perOperazione = <int, List<double>>{}; // operazione di testo → centri verticali dei suoi glifi
       try {
         for (final g in EstrattoreTesto(this).estrai(p).glifi) {
           final r = g.riquadro;
           righe.add((r.y0, r.y1));
+          if (g.operazione >= 0) perOperazione.putIfAbsent(g.operazione, () => []).add((r.y0 + r.y1) / 2);
         }
       } catch (_) {}
       bool libero(double y) => !righe.any((r) => r.$1 < y - 0.5 && r.$2 > y + 0.5);
@@ -94,16 +97,38 @@ extension PagineWeb on PdfDocumento {
         alto = taglio;
       }
       tagli.add(c.y0);
-      final form = _comeForm(p);
+      final ops = leggiContenuto(p.contenuto());
+      final risorse = p.ereditato('Resources');
       for (var k = 0; k + 1 < tagli.length; k++) {
         final yAlto = tagli[k], yBasso = tagli[k + 1];
+        // ogni foglio ha solo il testo della sua fascia: niente testo nascosto che si ritrova cercando o copiando
+        final proprie = <Operazione>[];
+        for (var o = 0; o < ops.length; o++) {
+          final centri = perOperazione[o];
+          if (centri != null && !centri.any((y) => y >= yBasso && y <= yAlto)) {
+            final op = ops[o].operatore;
+            if (op == "'") proprie.add(Operazione('T*'));
+            if (op == '"' && ops[o].operandi.length >= 2) {
+              proprie.add(Operazione('Tw', [ops[o].operandi[0]]));
+              proprie.add(Operazione('Tc', [ops[o].operandi[1]]));
+              proprie.add(Operazione('T*'));
+            }
+            continue;
+          }
+          proprie.add(ops[o]);
+        }
         final np = inserisciPaginaVuota(i + 1 + k, larghezza: larghezza, altezza: altezza);
-        final nome = np.aggiungiRisorsa('XObject', form, prefisso: 'Web');
+        if (risorse != null) np.modifica((d) => d['Resources'] = risorse);
         final e = margine - s * c.x0, f = (altezza - margine) - s * yAlto;
         final clip = '${formatoNumero(margine)} ${formatoNumero(altezza - margine - (yAlto - yBasso) * s)} ${formatoNumero(larghezza - 2 * margine)} ${formatoNumero((yAlto - yBasso) * s)} re W n';
-        np.aggiungiContenuto(Uint8List.fromList('q $clip ${formatoNumero(s)} 0 0 ${formatoNumero(s)} ${formatoNumero(e)} ${formatoNumero(f)} cm /$nome Do Q\n'.codeUnits));
+        final contenuto = BytesBuilder(copy: false)
+          ..add('q $clip ${formatoNumero(s)} 0 0 ${formatoNumero(s)} ${formatoNumero(e)} ${formatoNumero(f)} cm\n'.codeUnits)
+          ..add(scriviContenuto(proprie))
+          ..add('\nQ\n'.codeUnits);
         final dest = pagine()[i + 1 + k];
-        _aggiungiAnnotazioni(dest, _collegamenti(p, dest, yBasso, yAlto, (x, y) => (s * x + e, s * y + f)));
+        dest.impostaContenuto(contenuto.toBytes());
+        final dest2 = pagine()[i + 1 + k];
+        _aggiungiAnnotazioni(dest2, _collegamenti(p, dest2, yBasso, yAlto, (x, y) => (s * x + e, s * y + f)));
       }
       final n = tagli.length - 1;
       eliminaPagine([i]);
