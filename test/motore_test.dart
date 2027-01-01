@@ -69,7 +69,7 @@ void main() {
       expect(rlDecodifica(Uint8List.fromList([2, 65, 66, 67, 254, 68, 128])), _b('ABCDDD'));
     });
     test('ASCII85', () {
-      expect(latin1.decode(a85Decodifica(_b('87cURD]i,"Ebo80~>'))), 'Hello World');
+      expect(latin1.decode(a85Decodifica(_b('87cURD]i,"Ebo80~>'))), 'Hello World!');
     });
   });
 
