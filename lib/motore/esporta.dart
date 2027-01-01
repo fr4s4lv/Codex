@@ -218,9 +218,11 @@ DocumentoStrutturato strutturaDocumento(PdfDocumento d, List<TestoPagina> testi,
           continue;
         }
       }
-      final par = _paragrafo(b, corpo);
-      if (par == null) continue;
-      voci.add((b.riquadro.y1, b.riquadro.x0, b.riquadro.larghezza, par));
+      final pars = _paragrafi(b, corpo);
+      for (var k = 0; k < pars.length; k++) {
+        // stessa posizione con un piccolo scarto, così l'ordine resta quello del blocco
+        voci.add((b.riquadro.y1 - k * 0.01, b.riquadro.x0, b.riquadro.larghezza, pars[k]));
+      }
     }
     if (immagini) {
       try {
@@ -265,10 +267,28 @@ DocumentoStrutturato strutturaDocumento(PdfDocumento d, List<TestoPagina> testi,
   return DocumentoStrutturato(blocchi, primo?.larghezza ?? 595, primo?.altezza ?? 842, d.proprieta()['Title'] ?? '');
 }
 
-Paragrafo? _paragrafo(BloccoTesto b, double corpo) {
-  var testo = b.testo;
+/// Un blocco con più voci d'elenco di seguito (righe che iniziano con un punto elenco) diventa più paragrafi.
+List<Paragrafo> _paragrafi(BloccoTesto b, double corpo) {
+  final tagli = [0, for (final m in RegExp(r'\s(?=[•·▪◦‣○●■□➢➤►]\s)').allMatches(b.testo)) m.end, b.testo.length];
+  final out = <Paragrafo>[];
+  for (var i = 0; i + 1 < tagli.length; i++) {
+    final p = _paragrafo(b, corpo, tagli[i], tagli[i + 1]);
+    if (p != null) out.add(p);
+  }
+  return out;
+}
+
+Paragrafo? _paragrafo(BloccoTesto b, double corpo, [int da = 0, int? a]) {
+  final fine = a ?? b.testo.length;
+  var testo = b.testo.substring(da, fine);
   if (testo.trim().isEmpty) return null;
-  var stili = b.stili;
+  var stili = b.stili.length >= fine ? b.stili.sublist(da, fine) : (b.stili.length > da ? b.stili.sublist(da) : <StileCarattere>[]);
+  final spazi = testo.length - testo.trimLeft().length;
+  if (spazi > 0) {
+    testo = testo.substring(spazi);
+    stili = stili.length >= spazi ? stili.sublist(spazi) : stili;
+  }
+  testo = testo.trimRight();
   String? segno;
   final m = _segnoElenco.firstMatch(testo);
   if (m != null && testo.length > m.end) {
