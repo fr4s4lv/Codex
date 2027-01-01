@@ -40,7 +40,15 @@ class GlifoTesto {
   final String spazioColore;
   final int modoResa;
 
+  /// Avanzamento del glifo nello spazio del testo (con Tc e Tw) e parametri di testo attivi:
+  /// servono a togliere il glifo dal contenuto senza spostare quelli che lo seguono.
+  final double avanzamentoTesto;
+  final double tfs, th;
+
   GlifoTesto({
+    this.avanzamentoTesto = 0,
+    this.tfs = 0,
+    this.th = 1,
     required this.testo,
     required this.p0,
     required this.p1,
@@ -367,6 +375,9 @@ class EstrattoreTesto {
         colore: s.colore,
         spazioColore: s.spazioColore,
         modoResa: s.tr,
+        avanzamentoTesto: f.verticale ? -ty : tx,
+        tfs: s.tfs,
+        th: s.th,
       ));
       posByte += g.byte;
       tm = Matrice.traslazione(tx, ty).per(tm);

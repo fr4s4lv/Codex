@@ -1,0 +1,346 @@
+// Font TrueType: lettura (cmap, larghezze, metriche) e incorporazione nel PDF come sottoinsieme
+// (CIDFontType2 con codifica Identity-H), per scrivere qualunque carattere, non solo l'alfabeto latino.
+
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import '../documento.dart';
+import '../oggetti.dart';
+
+class FontTrueType {
+  final Uint8List dati;
+  final Map<String, (int, int)> tabelle = {};
+  late final int unitaPerEm;
+  late final int numeroGlifi;
+  late final List<int> avanzamenti;
+  late final bool locaLunga;
+  late final int ascendente, discendente, altezzaMaiuscole;
+  late final List<int> riquadro; // xMin yMin xMax yMax
+  late final double angoloCorsivo;
+  final Map<int, int> _cmap = {};
+  String nome = 'Font';
+
+  FontTrueType(this.dati) {
+    final n = _u16(4);
+    for (var i = 0; i < n; i++) {
+      final p = 12 + 16 * i;
+      final tag = String.fromCharCodes(dati.sublist(p, p + 4));
+      tabelle[tag] = (_u32(p + 8), _u32(p + 12));
+    }
+    final head = tabelle['head']!.$1;
+    unitaPerEm = _u16(head + 18);
+    riquadro = [_i16(head + 36), _i16(head + 38), _i16(head + 40), _i16(head + 42)];
+    locaLunga = _i16(head + 50) == 1;
+    numeroGlifi = _u16(tabelle['maxp']!.$1 + 4);
+    final hhea = tabelle['hhea']!.$1;
+    final metriche = _u16(hhea + 34);
+    final hmtx = tabelle['hmtx']!.$1;
+    avanzamenti = List<int>.generate(numeroGlifi, (g) => _u16(hmtx + 4 * math.min(g, metriche - 1)));
+    final os2 = tabelle['OS/2'];
+    if (os2 != null) {
+      ascendente = _i16(os2.$1 + 68);
+      discendente = _i16(os2.$1 + 70);
+      altezzaMaiuscole = os2.$2 > 88 ? _i16(os2.$1 + 88) : ascendente;
+    } else {
+      ascendente = _i16(hhea + 4);
+      discendente = _i16(hhea + 6);
+      altezzaMaiuscole = ascendente;
+    }
+    final post = tabelle['post'];
+    angoloCorsivo = post == null ? 0 : _i32(post.$1 + 4) / 65536;
+    _leggiCmap();
+    _leggiNome();
+  }
+
+  int _u16(int p) => (dati[p] << 8) | dati[p + 1];
+  int _i16(int p) => _u16(p).toSigned(16);
+  int _u32(int p) => (dati[p] << 24) | (dati[p + 1] << 16) | (dati[p + 2] << 8) | dati[p + 3];
+  int _i32(int p) => _u32(p).toSigned(32);
+
+  void _leggiCmap() {
+    final t = tabelle['cmap'];
+    if (t == null) return;
+    final base = t.$1;
+    final n = _u16(base + 2);
+    int? migliore;
+    var punteggio = -1;
+    for (var i = 0; i < n; i++) {
+      final piattaforma = _u16(base + 4 + 8 * i), codifica = _u16(base + 6 + 8 * i);
+      final off = base + _u32(base + 8 + 8 * i);
+      final formato = _u16(off);
+      var s = -1;
+      if (piattaforma == 3 && codifica == 10 && formato == 12) s = 4;
+      if (piattaforma == 0 && formato == 12) s = 3;
+      if (piattaforma == 3 && codifica == 1 && formato == 4) s = 2;
+      if (piattaforma == 0 && formato == 4) s = 1;
+      if (s > punteggio) {
+        punteggio = s;
+        migliore = off;
+      }
+    }
+    if (migliore == null) return;
+    final f = _u16(migliore);
+    if (f == 4) {
+      final segmenti = _u16(migliore + 6) ~/ 2;
+      final fine = migliore + 14, inizio = fine + 2 * segmenti + 2, delta = inizio + 2 * segmenti, rango = delta + 2 * segmenti;
+      for (var s = 0; s < segmenti; s++) {
+        final a = _u16(inizio + 2 * s), b = _u16(fine + 2 * s), d = _i16(delta + 2 * s), r = _u16(rango + 2 * s);
+        if (a == 0xFFFF) continue;
+        for (var c = a; c <= b; c++) {
+          int g;
+          if (r == 0) {
+            g = (c + d) & 0xFFFF;
+          } else {
+            final p = rango + 2 * s + r + 2 * (c - a);
+            g = p + 1 < dati.length ? _u16(p) : 0;
+            if (g != 0) g = (g + d) & 0xFFFF;
+          }
+          if (g != 0) _cmap[c] = g;
+        }
+      }
+    } else if (f == 12) {
+      final gruppi = _u32(migliore + 12);
+      for (var k = 0; k < gruppi; k++) {
+        final p = migliore + 16 + 12 * k;
+        final a = _u32(p), b = _u32(p + 4), g = _u32(p + 8);
+        for (var c = a; c <= b && c - a < 65536; c++) {
+          _cmap[c] = g + c - a;
+        }
+      }
+    }
+  }
+
+  void _leggiNome() {
+    final t = tabelle['name'];
+    if (t == null) return;
+    final base = t.$1;
+    final n = _u16(base + 2), archivio = base + _u16(base + 4);
+    for (var i = 0; i < n; i++) {
+      final r = base + 6 + 12 * i;
+      final piattaforma = _u16(r), id = _u16(r + 6), l = _u16(r + 8), o = _u16(r + 10);
+      if (id != 6) continue;
+      final b = dati.sublist(archivio + o, archivio + o + l);
+      if (piattaforma == 3 || piattaforma == 0) {
+        nome = String.fromCharCodes([for (var k = 0; k + 1 < b.length; k += 2) (b[k] << 8) | b[k + 1]]);
+      } else {
+        nome = String.fromCharCodes(b);
+      }
+      nome = nome.replaceAll(RegExp(r'[^A-Za-z0-9\-]'), '');
+      if (piattaforma == 3) break;
+    }
+  }
+
+  int glifo(int carattere) => _cmap[carattere] ?? 0;
+  bool haCarattere(int c) => _cmap.containsKey(c);
+
+  /// Larghezza in unità /1000.
+  double larghezzaGlifo(int g) => (g < avanzamenti.length ? avanzamenti[g] : 0) * 1000 / unitaPerEm;
+  double larghezzaTesto(String s, double dimensione) {
+    var w = 0.0;
+    for (final r in s.runes) {
+      w += larghezzaGlifo(glifo(r));
+    }
+    return w * dimensione / 1000;
+  }
+
+  (int, int) _intervalloGlifo(int g) {
+    final loca = tabelle['loca']!.$1;
+    if (locaLunga) return (_u32(loca + 4 * g), _u32(loca + 4 * g + 4));
+    return (_u16(loca + 2 * g) * 2, _u16(loca + 2 * g + 2) * 2);
+  }
+
+  /// Glifi composti: anche i componenti vanno nel sottoinsieme.
+  Set<int> _conComponenti(Set<int> glifi) {
+    final glyf = tabelle['glyf']!.$1;
+    final out = {...glifi, 0};
+    final pila = List.of(out);
+    while (pila.isNotEmpty) {
+      final g = pila.removeLast();
+      if (g >= numeroGlifi) continue;
+      final (a, b) = _intervalloGlifo(g);
+      if (b <= a) continue;
+      final p0 = glyf + a;
+      if (_i16(p0) >= 0) continue; // semplice
+      var p = p0 + 10;
+      while (true) {
+        final flag = _u16(p), comp = _u16(p + 2);
+        if (out.add(comp)) pila.add(comp);
+        p += 4;
+        p += (flag & 1) != 0 ? 4 : 2;
+        if ((flag & 8) != 0) {
+          p += 2;
+        } else if ((flag & 0x40) != 0) {
+          p += 4;
+        } else if ((flag & 0x80) != 0) {
+          p += 8;
+        }
+        if ((flag & 0x20) == 0) break;
+      }
+    }
+    return out;
+  }
+
+  /// File TrueType ridotto: restano solo le forme dei glifi usati (gli altri sono vuoti, i numeri non cambiano).
+  Uint8List sottoinsieme(Set<int> usati) {
+    final tenuti = _conComponenti(usati);
+    final glyf = tabelle['glyf']!.$1;
+    final nuovoGlyf = BytesBuilder(copy: false);
+    final offsets = <int>[];
+    for (var g = 0; g < numeroGlifi; g++) {
+      offsets.add(nuovoGlyf.length);
+      if (!tenuti.contains(g)) continue;
+      final (a, b) = _intervalloGlifo(g);
+      if (b > a) {
+        nuovoGlyf.add(Uint8List.sublistView(dati, glyf + a, glyf + b));
+        while (nuovoGlyf.length % 4 != 0) {
+          nuovoGlyf.addByte(0);
+        }
+      }
+    }
+    offsets.add(nuovoGlyf.length);
+    final loca = ByteData(4 * offsets.length);
+    for (var i = 0; i < offsets.length; i++) {
+      loca.setUint32(4 * i, offsets[i]);
+    }
+    final nuove = <String, Uint8List>{};
+    for (final tag in const ['head', 'hhea', 'hmtx', 'maxp', 'cvt ', 'fpgm', 'prep', 'OS/2', 'name', 'post']) {
+      final t = tabelle[tag];
+      if (t == null) continue;
+      nuove[tag] = Uint8List.fromList(dati.sublist(t.$1, t.$1 + t.$2));
+    }
+    // head: loca lunga, checksum da ricalcolare
+    final head = nuove['head']!;
+    head[50] = 0;
+    head[51] = 1;
+    head.setRange(8, 12, const [0, 0, 0, 0]);
+    // post versione 3 (senza nomi dei glifi)
+    final post = nuove['post'];
+    if (post != null && post.length >= 32) {
+      nuove['post'] = Uint8List.fromList([0, 3, 0, 0, ...post.sublist(4, 32)]);
+    }
+    nuove['glyf'] = nuovoGlyf.toBytes();
+    nuove['loca'] = loca.buffer.asUint8List();
+    final tag = nuove.keys.toList()..sort();
+    final n = tag.length;
+    var es = 0;
+    while ((1 << (es + 1)) <= n) {
+      es++;
+    }
+    final out = BytesBuilder(copy: false);
+    final intestazione = ByteData(12 + 16 * n);
+    intestazione.setUint32(0, 0x00010000);
+    intestazione.setUint16(4, n);
+    intestazione.setUint16(6, 16 * (1 << es));
+    intestazione.setUint16(8, es);
+    intestazione.setUint16(10, n * 16 - 16 * (1 << es));
+    var pos = 12 + 16 * n;
+    final corpi = <Uint8List>[];
+    var posHead = 0;
+    for (var i = 0; i < n; i++) {
+      final d = nuove[tag[i]]!;
+      final riempito = Uint8List(((d.length + 3) ~/ 4) * 4)..setRange(0, d.length, d);
+      for (var k = 0; k < 4; k++) {
+        intestazione.setUint8(12 + 16 * i + k, tag[i].codeUnitAt(k));
+      }
+      intestazione.setUint32(12 + 16 * i + 4, _somma(riempito));
+      intestazione.setUint32(12 + 16 * i + 8, pos);
+      intestazione.setUint32(12 + 16 * i + 12, d.length);
+      if (tag[i] == 'head') posHead = pos;
+      corpi.add(riempito);
+      pos += riempito.length;
+    }
+    out.add(intestazione.buffer.asUint8List());
+    for (final c in corpi) {
+      out.add(c);
+    }
+    final file = out.toBytes();
+    final totale = _somma(file);
+    final aggiustamento = (0xB1B0AFBA - totale) & 0xFFFFFFFF;
+    ByteData.sublistView(file).setUint32(posHead + 8, aggiustamento);
+    return file;
+  }
+
+  static int _somma(Uint8List d) {
+    var s = 0;
+    for (var i = 0; i + 3 < d.length; i += 4) {
+      s = (s + ((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3])) & 0xFFFFFFFF;
+    }
+    return s;
+  }
+}
+
+/// Incorpora nel documento il sottoinsieme del font con i caratteri del testo e restituisce il riferimento al font Type0.
+PdfRif incorporaFont(PdfDocumento doc, FontTrueType f, String testo, {String? nomeBase}) {
+  final glifi = <int, int>{}; // glifo → carattere
+  for (final r in testo.runes) {
+    final g = f.glifo(r);
+    if (g != 0) glifi.putIfAbsent(g, () => r);
+  }
+  final file = f.sottoinsieme(glifi.keys.toSet());
+  final etichetta = String.fromCharCodes(List.generate(6, (i) => 0x41 + math.Random().nextInt(26)));
+  final nome = '$etichetta+${nomeBase ?? f.nome}';
+  final s = 1000 / f.unitaPerEm;
+  final programma = doc.aggiungi(doc.nuovoStream(file, diz: PdfDizionario({'Length1': PdfNumero(file.length)})));
+  final descrittore = doc.aggiungi(PdfDizionario({
+    'Type': const PdfNome('FontDescriptor'),
+    'FontName': PdfNome(nome),
+    'Flags': PdfNumero(f.angoloCorsivo != 0 ? 4 | 64 : 4),
+    'FontBBox': PdfArray.numeri([for (final v in f.riquadro) (v * s).round()]),
+    'ItalicAngle': PdfNumero.reale(f.angoloCorsivo),
+    'Ascent': PdfNumero((f.ascendente * s).round()),
+    'Descent': PdfNumero((f.discendente * s).round()),
+    'CapHeight': PdfNumero((f.altezzaMaiuscole * s).round()),
+    'StemV': const PdfNumero(80),
+    'FontFile2': programma,
+  }));
+  final ordinati = glifi.keys.toList()..sort();
+  final w = PdfArray();
+  for (final g in ordinati) {
+    w.add(PdfNumero(g));
+    w.add(PdfArray.numeri([f.larghezzaGlifo(g).round()]));
+  }
+  final cid = doc.aggiungi(PdfDizionario({
+    'Type': const PdfNome('Font'),
+    'Subtype': const PdfNome('CIDFontType2'),
+    'BaseFont': PdfNome(nome),
+    'CIDSystemInfo': PdfDizionario({'Registry': PdfStringa.ascii('Adobe'), 'Ordering': PdfStringa.ascii('Identity'), 'Supplement': const PdfNumero(0)}),
+    'FontDescriptor': descrittore,
+    'W': w,
+    'DW': const PdfNumero(1000),
+    'CIDToGIDMap': const PdfNome('Identity'),
+  }));
+  // ToUnicode: per copiare e cercare il testo scritto
+  final tu = StringBuffer('/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n'
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def /CMapType 2 def\n'
+      '1 begincodespacerange <0000> <FFFF> endcodespacerange\n');
+  for (var i = 0; i < ordinati.length; i += 100) {
+    final pezzo = ordinati.sublist(i, math.min(i + 100, ordinati.length));
+    tu.write('${pezzo.length} beginbfchar\n');
+    for (final g in pezzo) {
+      final c = glifi[g]!;
+      final u = String.fromCharCode(c).codeUnits.map((x) => x.toRadixString(16).padLeft(4, '0')).join();
+      tu.write('<${g.toRadixString(16).padLeft(4, '0')}> <$u>\n');
+    }
+    tu.write('endbfchar\n');
+  }
+  tu.write('endcmap CMapName currentdict /CMap defineresource pop end end');
+  final toUnicode = doc.aggiungi(doc.nuovoStream(Uint8List.fromList(tu.toString().codeUnits)));
+  return doc.aggiungi(PdfDizionario({
+    'Type': const PdfNome('Font'),
+    'Subtype': const PdfNome('Type0'),
+    'BaseFont': PdfNome(nome),
+    'Encoding': const PdfNome('Identity-H'),
+    'DescendantFonts': PdfArray([cid]),
+    'ToUnicode': toUnicode,
+  }));
+}
+
+/// Testo codificato per un font incorporato con [incorporaFont] (due byte per glifo).
+Uint8List codificaIdentita(FontTrueType f, String testo) {
+  final b = <int>[];
+  for (final r in testo.runes) {
+    final g = f.glifo(r);
+    b.addAll([g >> 8, g & 0xFF]);
+  }
+  return Uint8List.fromList(b);
+}
