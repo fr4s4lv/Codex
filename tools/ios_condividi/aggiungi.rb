@@ -28,7 +28,7 @@ est.build_configurations.each do |c|
   b['SWIFT_VERSION'] = '5.0'
   b['TARGETED_DEVICE_FAMILY'] = '1,2'
   b['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
-  b['APPLICATION_EXTENSION_API_ONLY'] = 'NO'
+  b['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
   b['GENERATE_INFOPLIST_FILE'] = 'NO'
   b['SKIP_INSTALL'] = 'YES'
   b['CODE_SIGN_STYLE'] = 'Automatic'

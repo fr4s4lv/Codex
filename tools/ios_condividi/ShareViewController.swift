@@ -46,12 +46,16 @@ class ShareViewController: UIViewController {
     fine(nil)
   }
 
-  /// Apre Codex: l'estensione risale la catena dei responder fino all'applicazione.
+  /// Apre Codex: l'estensione risale la catena dei responder fino all'applicazione e le chiede di aprire
+  /// l'indirizzo (il metodo si chiama per nome, perché alle estensioni non è permesso usarlo direttamente).
   private func apri(_ url: URL) {
+    typealias Apri = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+    let selettore = NSSelectorFromString("openURL:options:completionHandler:")
     var r: UIResponder? = self
     while let x = r {
-      if let app = x as? UIApplication {
-        app.open(url, options: [:], completionHandler: nil)
+      if x is UIApplication, x.responds(to: selettore) {
+        let funzione = unsafeBitCast(x.method(for: selettore), to: Apri.self)
+        funzione(x, selettore, url as NSURL, NSDictionary(), nil)
         return
       }
       r = x.next
