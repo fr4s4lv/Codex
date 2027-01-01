@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:codex/motore.dart';
+import 'package:codex/motore/impaginatore.dart';
+import 'package:codex/motore/opuscolo.dart';
 import 'package:codex/motore/pagine_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,5 +38,22 @@ void main() {
     r2.uniscInPagineContinue();
     final r3 = _riapri(r2);
     expect(r3.pagine().length, 1);
+  });
+
+  test('opuscolo: ordine delle pagine a quaderno', () {
+    expect(ordineFascicolo(0, 2, 8), [(7, 0, 1, 6), (5, 2, 3, 4)]);
+    expect(ordineFascicolo(0, 2, 6), [(-1, 0, 1, -1), (5, 2, 3, 4)]);
+    final d = PdfDocumento.nuovo();
+    Impaginatore(d).impagina([
+      for (var i = 1; i <= 6; i++) ...[Paragrafo([Segmento('Pagina $i')]), if (i < 6) InterruzionePagina()]
+    ]);
+    final op = creaOpuscolo(_riapri(d), const OpzioniOpuscolo());
+    final pg = op.pagine();
+    expect(pg.length, 4);
+    expect(pg.every((p) => (p.larghezza - 841.89).abs() < 0.5), true);
+    String t(int i) => EstrattoreTesto(op).estrai(pg[i]).testo.replaceAll('\n', ' ').trim();
+    expect(t(0).contains('Pagina 1'), true);
+    expect(t(1).contains('Pagina 2') && t(1).contains('Pagina 3'), false);
+    expect(t(2), anyOf('Pagina 6 Pagina 3', 'Pagina 6  Pagina 3', contains('Pagina 6')));
   });
 }

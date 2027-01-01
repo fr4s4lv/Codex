@@ -41,6 +41,7 @@ import '../widget/pannello_commenti.dart';
 import '../widget/pannello_laterale.dart';
 import '../widget/tavolozza.dart';
 import '../widget/vista_pagine.dart';
+import '../widget/libro.dart';
 
 enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti, firme }
 
@@ -99,6 +100,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
       if (mounted) avviso(context, 'Penna rilevata: si disegna con la penna e si scorre con il dito (si cambia dal menu Altro)');
     };
     _controllo.disposizione = imp.disposizione.value;
+    final vd = Biblioteca.istanza.voce(doc.percorso)?.disposizione ?? '';
+    if (vd.isNotEmpty) _controllo.disposizione = vd;
     final v = Biblioteca.istanza.voce(doc.percorso);
     if (v != null && v.zoom > 0) {
       _controllo.zoom = v.zoom;
@@ -119,7 +122,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
 
   @override
   void dispose() {
-    Biblioteca.istanza.aggiornaPosizione(doc.percorso, _controllo.paginaCorrente, _controllo.adattamento == Adattamento.libero ? _controllo.zoom : 0);
+    Biblioteca.istanza.aggiornaPosizione(doc.percorso, _controllo.paginaCorrente, _controllo.adattamento == Adattamento.libero ? _controllo.zoom : 0, disposizione: _controllo.disposizione);
     _controllo.removeListener(_aggiorna);
     Impostazioni.istanza.soloPenna.removeListener(_pennaCambiata);
     doc.removeListener(_aggiorna);
@@ -139,6 +142,29 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     doc.chiudi();
     super.dispose();
   }
+
+  void _cambiaDisposizione(String v) {
+    final c = _controllo;
+    final pagina = c.paginaCorrente;
+    setState(() {
+      c.disposizione = v;
+      Impostazioni.istanza.disposizione.value = v;
+      // la modalità libro è per leggere: dagli strumenti si torna alla lettura
+      if (v == 'libro' && _modalita != Modalita.lettura) _impostaModalita(Modalita.lettura);
+      if (c.adattamento == Adattamento.libero && v != 'continua') c.adattamento = Adattamento.pagina;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.vaiA(pagina));
+    c.aggiorna();
+  }
+
+  static const nomiDisposizioni = {
+    'continua': ('Scorrimento verticale', Icons.view_day_outlined),
+    'orizzontale': ('Scorrimento orizzontale', Icons.view_week_outlined),
+    'singola': ('Una pagina alla volta', Icons.crop_portrait),
+    'doppia': ('Due pagine affiancate', Icons.menu_book_outlined),
+    'doppiaCopertina': ('Due pagine con copertina', Icons.auto_stories_outlined),
+    'libro': ('Libro da sfogliare', Icons.import_contacts),
+  };
 
   void _pennaCambiata() {
     _controllo.soloPenna = Impostazioni.istanza.soloPenna.value;
@@ -572,12 +598,12 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
       case 'reale':
         c.impostaZoom(1);
       case 'continua':
+      case 'orizzontale':
       case 'singola':
       case 'doppia':
       case 'doppiaCopertina':
-        c.disposizione = v;
-        imp.disposizione.value = v;
-        c.vaiA(c.paginaCorrente);
+      case 'libro':
+        _cambiaDisposizione(v);
       case 'ruotaD':
         c.rotazioneVista = (c.rotazioneVista + 90) % 360;
         c.vaiA(c.paginaCorrente);
@@ -601,6 +627,11 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         salva(comeCopia: true);
       case 'stampa':
         _stampa();
+      case 'opuscolo':
+        creaOpuscoloDialogo(context, doc, apri: (percorso) async {
+          final d = await DocumentoAperto.apri(percorso);
+          if (mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: d)));
+        });
       case 'vai':
         _chiediPagina();
       case 'autore':
@@ -833,6 +864,13 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
           IconButton(tooltip: 'Ingrandisci', icon: const Icon(Icons.add), onPressed: c.zoomPiu),
         ] else if (_modalita != Modalita.pagine)
           TextButton(onPressed: _chiediPagina, child: Text('${c.paginaCorrente + 1}/${doc.misure.length}')),
+        if (_modalita != Modalita.pagine)
+          PopupMenuButton<String>(
+            tooltip: 'Modo di lettura',
+            icon: Icon(nomiDisposizioni[c.disposizione]?.$2 ?? Icons.view_day_outlined),
+            onSelected: _cambiaDisposizione,
+            itemBuilder: (_) => [for (final e in nomiDisposizioni.entries) _voce(e.key, e.value.$2, e.value.$1, scelta: c.disposizione == e.key)],
+          ),
         PopupMenuButton<String>(
           tooltip: 'Altro',
           onSelected: _menu,
@@ -840,6 +878,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             _voce('salva', Icons.save_outlined, 'Salva', tasti: 'Ctrl+S'),
             _voce('copia', Icons.save_as_outlined, 'Salva con nome…'),
             _voce('stampa', Icons.print_outlined, 'Stampa…', tasti: 'Ctrl+P'),
+            _voce('opuscolo', Icons.menu_book, 'Stampa come opuscolo…'),
             _voce('condividi', Icons.ios_share, 'Condividi…'),
             _voce('esporta', Icons.output, 'Esporta in Word, Excel, immagini…'),
             const PopupMenuDivider(),
@@ -853,10 +892,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             _voce('pagina', Icons.fit_screen_outlined, 'Pagina intera', scelta: c.adattamento == Adattamento.pagina),
             _voce('reale', Icons.crop_original, 'Dimensioni reali (100%)'),
             const PopupMenuDivider(),
-            _voce('continua', Icons.view_day_outlined, 'Scorrimento continuo', scelta: c.disposizione == 'continua'),
-            _voce('singola', Icons.crop_portrait, 'Una pagina alla volta', scelta: c.disposizione == 'singola'),
-            _voce('doppia', Icons.menu_book_outlined, 'Due pagine', scelta: c.disposizione == 'doppia'),
-            _voce('doppiaCopertina', Icons.auto_stories_outlined, 'Due pagine con copertina', scelta: c.disposizione == 'doppiaCopertina'),
+            for (final e in nomiDisposizioni.entries) _voce(e.key, e.value.$2, e.value.$1, scelta: c.disposizione == e.key),
             const PopupMenuDivider(),
             _voce('ruotaD', Icons.rotate_right, 'Ruota la vista a destra'),
             _voce('ruotaS', Icons.rotate_left, 'Ruota la vista a sinistra'),
@@ -928,7 +964,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         suAppiattisci: _appiattisci,
       );
     }
-    final vista = VistaPagine(doc: doc, disegnatore: _disegnatore, controllo: c, suCollegamento: _apriIndirizzo, sovrapposizione: _sovrapposizione);
+    final libro = c.disposizione == 'libro' && _modalita == Modalita.lettura;
+    final vista = libro ? VistaLibro(doc: doc, controllo: c) : VistaPagine(doc: doc, disegnatore: _disegnatore, controllo: c, suCollegamento: _apriIndirizzo, sovrapposizione: _sovrapposizione);
     Widget corpo;
     if (_modalita == Modalita.pagine) {
       corpo = OrganizzaPagine(

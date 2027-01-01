@@ -86,7 +86,11 @@ class VoceBiblioteca {
   double zoom;
   int pagine;
   bool preferito;
+
+  /// Modo di lettura scelto per questo documento (vuoto = quello generale).
+  String disposizione;
   VoceBiblioteca({
+    this.disposizione = '',
     required this.percorso,
     required this.titolo,
     required this.aperto,
@@ -107,6 +111,7 @@ class VoceBiblioteca {
         'zoom': zoom,
         'pagine': pagine,
         'preferito': preferito,
+        if (disposizione.isNotEmpty) 'disposizione': disposizione,
       };
 
   static VoceBiblioteca daJson(Map<String, dynamic> j) => VoceBiblioteca(
@@ -117,6 +122,7 @@ class VoceBiblioteca {
         zoom: (j['zoom'] as num?)?.toDouble() ?? 0,
         pagine: (j['pagine'] as num?)?.toInt() ?? 0,
         preferito: j['preferito'] == true,
+        disposizione: (j['disposizione'] as String?) ?? '',
       );
 }
 
@@ -226,11 +232,12 @@ class Biblioteca extends ChangeNotifier {
     return v;
   }
 
-  void aggiornaPosizione(String percorso, int pagina, double zoom) {
+  void aggiornaPosizione(String percorso, int pagina, double zoom, {String? disposizione}) {
     final v = voce(percorso);
     if (v == null) return;
     v.pagina = pagina;
     v.zoom = zoom;
+    if (disposizione != null) v.disposizione = disposizione;
     salva();
   }
 

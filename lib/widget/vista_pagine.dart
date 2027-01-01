@@ -77,6 +77,11 @@ class ControlloVista extends ChangeNotifier {
 
   void vaiA(int pagina, {Offset? punto, bool animato = false}) => _vai?.call(pagina, punto: punto, animato: animato);
 
+  /// Per le viste diverse da [VistaPagine] (modalità libro): ricevono loro le richieste di andare a una pagina.
+  void collegaNavigazione(void Function(int pagina, {Offset? punto, bool animato}) f) => _vai = f;
+
+  bool get orizzontale => disposizione == 'orizzontale';
+
   void impostaZoom(double z, {Offset? fuoco}) {
     adattamento = Adattamento.libero;
     _zoom?.call(z.clamp(0.1, 64.0), fuoco: fuoco);
@@ -147,6 +152,7 @@ class _VistaPagineState extends State<VistaPagine> {
     c.addListener(_cambiato);
     doc.addListener(_cambiato);
     _v.addListener(_scorrimento);
+    _o.addListener(_scorrimento);
     widget.disegnatore.addListener(_ridisegna);
   }
 
@@ -186,6 +192,9 @@ class _VistaPagineState extends State<VistaPagine> {
         return [if (n > 0) [0], for (var i = 1; i < n; i += 2) [i, if (i + 1 < n) i + 1]];
       case 'singola':
         return [if (n > 0) [c.paginaCorrente.clamp(0, n - 1)]];
+      case 'orizzontale':
+        // tutte le pagine una accanto all'altra, da scorrere in orizzontale
+        return [if (n > 0) [for (var i = 0; i < n; i++) i]];
       default:
         return [for (var i = 0; i < n; i++) [i]];
     }
@@ -208,7 +217,16 @@ class _VistaPagineState extends State<VistaPagine> {
     }
     final disponibileL = math.max(50.0, _vista.width - 2 * _margine);
     final disponibileA = math.max(50.0, _vista.height - 2 * _margine);
-    if (c.adattamento == Adattamento.larghezza) {
+    if (c.orizzontale && c.adattamento != Adattamento.libero) {
+      // in orizzontale le pagine si adattano all'altezza (o intere, se più larghe dello schermo)
+      var maxLPagina = 1.0;
+      for (var i = 0; i < doc.misure.length; i++) {
+        maxLPagina = math.max(maxLPagina, _misura(i).width);
+      }
+      c.zoom = c.adattamento == Adattamento.pagina
+          ? math.min(disponibileL / (maxLPagina * puntiInPixel), disponibileA / (maxA * puntiInPixel))
+          : disponibileA / (maxA * puntiInPixel);
+    } else if (c.adattamento == Adattamento.larghezza) {
       c.zoom = disponibileL / (maxL * puntiInPixel);
     } else if (c.adattamento == Adattamento.pagina) {
       var l = 1.0, a = 1.0;
@@ -239,7 +257,20 @@ class _VistaPagineState extends State<VistaPagine> {
     _righe = righe;
     _altezzaContenuto = y - _spazio + _margine;
     _larghezzaContenuto = maxW + 2 * _margine;
+    _xOrizzontale = null;
+    if (c.orizzontale && righe.isNotEmpty) {
+      final xs = <double>[];
+      var x = 0.0;
+      for (final i in righe.first.pagine) {
+        xs.add(x);
+        x += _misura(i).width * _scala + _spazio;
+      }
+      _xOrizzontale = xs;
+    }
   }
+
+  /// In orizzontale: posizione di ogni pagina nella riga (calcolata una volta per impaginazione).
+  List<double>? _xOrizzontale;
 
   int _gruppoDi(List<List<int>> gruppi, int pagina) {
     for (var i = 0; i < gruppi.length; i++) {
@@ -257,6 +288,13 @@ class _VistaPagineState extends State<VistaPagine> {
 
   /// Posizione (nel contenuto) dell'angolo in alto a sinistra della pagina.
   Offset _origine(int pagina) {
+    final xo = _xOrizzontale;
+    if (xo != null && pagina < xo.length) {
+      final r = _righe.first;
+      final larghezza = math.max(_larghezzaContenuto, _vista.width);
+      final m = _misura(pagina);
+      return Offset((larghezza - r.larghezza) / 2 + xo[pagina], r.y + (r.altezza - m.height * _scala) / 2);
+    }
     final r = _righe[_rigaDi(pagina)];
     final larghezza = math.max(_larghezzaContenuto, _vista.width);
     var x = (larghezza - r.larghezza) / 2;
@@ -340,6 +378,23 @@ class _VistaPagineState extends State<VistaPagine> {
   // Navigazione e ingrandimento
 
   void _scorrimento() {
+    if (c.orizzontale) {
+      if (_righe.isEmpty || !_o.hasClients || _xOrizzontale == null) return;
+      final centro = _o.offset + _vista.width * 0.5;
+      var p = c.paginaCorrente;
+      for (final i in _righe.first.pagine) {
+        final o = _origine(i);
+        if (o.dx + _misura(i).width * _scala >= centro) {
+          p = i;
+          break;
+        }
+      }
+      if (p != c.paginaCorrente) {
+        c.paginaCorrente = p;
+        c.aggiorna();
+      }
+      return;
+    }
     if (_righe.isEmpty || !_v.hasClients || c.disposizione == 'singola') return;
     final centro = _v.offset + _vista.height * 0.35;
     var p = c.paginaCorrente;
@@ -368,7 +423,25 @@ class _VistaPagineState extends State<VistaPagine> {
       y = o.dy + vy - 40;
       x = o.dx + vx - _vista.width / 3;
     }
+    if (c.orizzontale) {
+      x = o.dx - math.max(_margine, (_vista.width - _misura(pagina).width * _scala) / 2);
+      if (punto != null) {
+        final (vx, _) = _matriceVista(pagina).applica(punto.dx, punto.dy);
+        x = o.dx + vx - _vista.width / 3;
+      }
+    }
     void salta() {
+      if (c.orizzontale) {
+        if (!_o.hasClients) return;
+        final dest = x!.clamp(0.0, _o.position.maxScrollExtent);
+        if (animato) {
+          _o.animateTo(dest, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+        } else {
+          _o.jumpTo(dest);
+        }
+        if (_v.hasClients && punto != null) _v.jumpTo(y.clamp(0.0, _v.position.maxScrollExtent));
+        return;
+      }
       if (!_v.hasClients) return;
       final maxV = _v.position.maxScrollExtent;
       final dest = y.clamp(0.0, maxV);
@@ -764,6 +837,7 @@ class _VistaPagineState extends State<VistaPagine> {
         final o = _origine(i);
         final m = _misura(i);
         final rect = Rect.fromLTWH(o.dx, o.dy, m.width * _scala, m.height * _scala);
+        if (rect.right < anticipo.left - _vista.width * 0.5 || rect.left > anticipo.right + _vista.width * 0.5) continue;
         final visibile = rect.intersect(finestra).shift(-rect.topLeft);
         out.add(Positioned.fromRect(
           rect: rect,

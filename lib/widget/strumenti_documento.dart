@@ -15,7 +15,9 @@ import '../motore.dart';
 import '../motore/esporta.dart';
 import '../motore/jpeg.dart';
 import '../motore/ocr.dart';
+import '../motore/opuscolo.dart';
 import '../motore/ottimizza.dart';
+import '../servizi/biblioteca.dart';
 import '../servizi/font_app.dart';
 import '../servizi/immagini_app.dart';
 import '../servizi/sessione.dart';
@@ -474,4 +476,88 @@ Future<void> riduciDimensioni(BuildContext context, DocumentoAperto doc) async {
       actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
     ),
   );
+}
+
+// -----------------------------------------------------------------------------
+// Opuscolo
+
+Future<void> creaOpuscoloDialogo(BuildContext context, DocumentoAperto doc, {required Future<void> Function(String percorso) apri}) async {
+  var foglio = 'A4';
+  var destra = false;
+  var fascicoli = 0;
+  var piega = false;
+  var commenti = true;
+  final n = doc.pagine.length;
+  final fogli = ((n + 3) ~/ 4);
+  final scelta = await showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, agg) => AlertDialog(
+        title: const Text('Opuscolo da stampare'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Le pagine si dispongono due per facciata: stampando fronte/retro (capovolgendo sul lato corto), piegando a metà e pinzando al centro si ottiene un libretto. '
+                  '$n pagine → $fogli ${fogli == 1 ? 'foglio' : 'fogli'}${n % 4 == 0 ? '' : ' (con ${fogli * 4 - n} pagine bianche in fondo)'}.'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: foglio,
+                decoration: const InputDecoration(labelText: 'Foglio della stampante'),
+                items: const [
+                  DropdownMenuItem(value: 'A4', child: Text('A4 (libretto A5)')),
+                  DropdownMenuItem(value: 'A3', child: Text('A3 (libretto A4)')),
+                  DropdownMenuItem(value: 'Letter', child: Text('Letter')),
+                  DropdownMenuItem(value: 'Legal', child: Text('Legal')),
+                ],
+                onChanged: (v) => agg(() => foglio = v ?? 'A4'),
+              ),
+              DropdownButtonFormField<bool>(
+                initialValue: destra,
+                decoration: const InputDecoration(labelText: 'Rilegatura'),
+                items: const [
+                  DropdownMenuItem(value: false, child: Text('A sinistra')),
+                  DropdownMenuItem(value: true, child: Text('A destra (lettura da destra a sinistra)')),
+                ],
+                onChanged: (v) => agg(() => destra = v ?? false),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: fascicoli,
+                decoration: InputDecoration(labelText: 'Fascicoli', helperText: fogli > 10 ? 'Con molte pagine conviene dividere in fascicoli da cucire o incollare insieme' : null),
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Uno solo')),
+                  for (final f in const [2, 3, 4, 5, 6, 8, 10])
+                    if (f < fogli) DropdownMenuItem(value: f, child: Text('Da $f fogli (${f * 4} pagine)')),
+                ],
+                onChanged: (v) => agg(() => fascicoli = v ?? 0),
+              ),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('Segni di piegatura'), value: piega, onChanged: (v) => agg(() => piega = v!)),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('Stampare anche i commenti'), value: commenti, onChanged: (v) => agg(() => commenti = v!)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'salva'), child: const Text('Salva come PDF')),
+          FilledButton.icon(onPressed: () => Navigator.pop(ctx, 'stampa'), icon: const Icon(Icons.print_outlined, size: 18), label: const Text('Stampa')),
+        ],
+      ),
+    ),
+  );
+  if (scelta == null || !context.mounted) return;
+  final (w, h) = switch (foglio) { 'A3' => (1190.55, 841.89), 'Letter' => (792.0, 612.0), 'Legal' => (1008.0, 612.0), _ => (841.89, 595.28) };
+  try {
+    final op = creaOpuscolo(doc.pdf, OpzioniOpuscolo(larghezzaFoglio: w, altezzaFoglio: h, rilegaturaDestra: destra, fogliPerFascicolo: fascicoli, segniPiega: piega, conCommenti: commenti));
+    final dati = op.salvaCompleto();
+    if (scelta == 'stampa') {
+      await DocumentoNativo.stampa(dati, nome: '${p.basenameWithoutExtension(doc.nomeFile)} (opuscolo)', pagine: op.pagine().length);
+    } else {
+      final dest = await Biblioteca.istanza.percorsoLibero('${p.basenameWithoutExtension(doc.nomeFile)} (opuscolo).pdf');
+      await File(dest).writeAsBytes(dati, flush: true);
+      Biblioteca.istanza.registra(dest, titolo: '${doc.titolo} (opuscolo)', pagine: op.pagine().length);
+      await apri(dest);
+    }
+  } catch (e) {
+    if (context.mounted) avviso(context, 'Opuscolo non riuscito: $e');
+  }
 }
