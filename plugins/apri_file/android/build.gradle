@@ -5,7 +5,7 @@ apply plugin: 'com.android.library'
 
 android {
     namespace = 'it.codex.apri_file'
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 23

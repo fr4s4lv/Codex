@@ -5,7 +5,7 @@ apply plugin: 'com.android.library'
 
 android {
     namespace = 'it.codex.pdf_nativo'
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 23
