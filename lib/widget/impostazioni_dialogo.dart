@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../schermate/flussi_schermata.dart';
 import '../servizi/biblioteca.dart';
+import '../servizi/sincronia.dart';
 import '../servizi/sincronizzazione.dart';
 import 'dialoghi.dart';
 import 'sicurezza.dart' show scegliIdDigitale;
@@ -14,13 +15,11 @@ import 'strumenti_documento.dart' show salvaOCondividi;
 
 Future<void> mostraImpostazioni(BuildContext context) async {
   final imp = Impostazioni.istanza;
-  final mobile = Platform.isIOS || Platform.isAndroid;
+  final s = Sincronia.istanza;
   await showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, agg) {
-        final cartella = imp.cartellaSincronizzazione.value;
-        final ultima = Sincronizzazione.istanza.ultima;
         return AlertDialog(
           title: const Text('Impostazioni'),
           content: SizedBox(
@@ -66,43 +65,55 @@ Future<void> mostraImpostazioni(BuildContext context) async {
                 Text('Sincronizzazione', style: Theme.of(ctx).textTheme.titleSmall),
                 const SizedBox(height: 4),
                 Text(
-                  'Firme, iniziali, stili degli strumenti, ID digitali (con la chiave sempre cifrata) e azioni guidate si tengono uguali su tutti i dispositivi '
-                  'attraverso un file in una cartella condivisa, per esempio in iCloud Drive o OneDrive, oppure con un pacchetto da esportare e importare.',
+                  'Documenti (con la pagina di lettura e i preferiti), firme, iniziali, ID digitali e azioni guidate restano uguali su tutti i dispositivi '
+                  'attraverso una cartella del proprio servizio cloud (iCloud Drive, OneDrive, Google Drive, Dropbox…), senza account in Codex. '
+                  'Scegliere la stessa cartella su ogni dispositivo.',
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
-                if (!mobile)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.cloud_sync_outlined),
-                    title: Text(cartella.isEmpty ? 'Scegliere la cartella condivisa…' : cartella),
-                    subtitle: Text(cartella.isEmpty ? 'Nessuna' : (ultima == null ? 'Non ancora sincronizzato' : 'Ultima sincronizzazione: ${ultima.hour.toString().padLeft(2, '0')}:${ultima.minute.toString().padLeft(2, '0')}')),
-                    trailing: cartella.isEmpty
-                        ? null
-                        : IconButton(tooltip: 'Smetti di sincronizzare', icon: const Icon(Icons.link_off), onPressed: () => agg(() => imp.cartellaSincronizzazione.value = '')),
-                    onTap: () async {
-                      final c = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Cartella condivisa per la sincronizzazione');
-                      if (c == null) return;
-                      imp.cartellaSincronizzazione.value = c;
-                      try {
-                        final n = await Sincronizzazione.istanza.sincronizza();
-                        if (ctx.mounted) avviso(ctx, n == 0 ? 'Sincronizzato' : 'Sincronizzato: $n voci nuove');
-                      } catch (e) {
-                        if (ctx.mounted) avviso(ctx, 'Sincronizzazione non riuscita: $e');
-                      }
-                      agg(() {});
-                    },
-                  ),
+                AnimatedBuilder(
+                  animation: Listenable.merge([s.nomeCartella, s.inCorso, s.ultima, s.errore]),
+                  builder: (_, __) {
+                    final nome = s.nomeCartella.value;
+                    final u = s.ultima.value;
+                    String ora(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: s.inCorso.value ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.cloud_sync_outlined),
+                        title: Text(nome == null ? 'Scegliere la cartella condivisa…' : nome),
+                        subtitle: Text(nome == null
+                            ? 'Nessuna'
+                            : s.errore.value != null
+                                ? 'Errore: ${s.errore.value}'
+                                : s.inCorso.value
+                                    ? 'Sincronizzazione in corso…'
+                                    : (u == null ? 'Non ancora sincronizzato' : 'Ultima sincronizzazione: ${ora(u)}')),
+                        trailing: nome == null
+                            ? null
+                            : IconButton(
+                                tooltip: 'Smetti di sincronizzare',
+                                icon: const Icon(Icons.link_off),
+                                onPressed: () async {
+                                  if (await conferma(ctx, 'Smettere di sincronizzare?', 'I documenti restano sia qui sia nella cartella condivisa.', conferma: 'Smetti')) await s.scollega();
+                                },
+                              ),
+                        onTap: () async {
+                          try {
+                            await s.scegli();
+                          } catch (e) {
+                            if (ctx.mounted) avviso(ctx, 'Cartella non disponibile: $e');
+                          }
+                        },
+                      ),
+                      if (nome != null)
+                        OutlinedButton.icon(onPressed: s.inCorso.value ? null : s.sincronizza, icon: const Icon(Icons.sync), label: const Text('Sincronizza ora')),
+                    ]);
+                  },
+                ),
+                const SizedBox(height: 12),
+                Text('Pacchetto di firme e impostazioni', style: Theme.of(ctx).textTheme.titleSmall),
+                const SizedBox(height: 6),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (!mobile && cartella.isNotEmpty)
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final n = await Sincronizzazione.istanza.sincronizza();
-                        if (ctx.mounted) avviso(ctx, n == 0 ? 'Tutto già allineato' : '$n voci nuove');
-                        agg(() {});
-                      },
-                      icon: const Icon(Icons.sync),
-                      label: const Text('Sincronizza ora'),
-                    ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       final dati = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent(' ').convert(await Sincronizzazione.istanza.pacchetto())));

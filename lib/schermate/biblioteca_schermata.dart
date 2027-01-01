@@ -18,6 +18,7 @@ import '../motore.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/creazione.dart';
 import '../servizi/sessione.dart';
+import '../servizi/sincronia.dart';
 import '../tema.dart';
 import '../widget/dialoghi.dart';
 import 'crea_schermata.dart';
@@ -129,6 +130,13 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
         }
       case 'condividi':
         await SharePlus.instance.share(ShareParams(files: [XFile(v.percorso, mimeType: 'application/pdf')]));
+      case 'sincronizza':
+        try {
+          await _b.tieniSincronizzato(v);
+          if (mounted) avviso(context, Sincronia.istanza.collegata ? 'Copiato nella cartella di Codex: si sincronizzerà con gli altri dispositivi' : 'Copiato nella cartella di Codex. Per sincronizzarlo, scegliere la cartella condivisa nelle Impostazioni');
+        } catch (e) {
+          if (mounted) avviso(context, 'Copia non riuscita: $e');
+        }
       case 'togli':
         await _b.rimuovi(v);
       case 'elimina':
@@ -523,6 +531,7 @@ class _SchedaState extends State<_Scheda> {
         PopupMenuItem(value: 'preferito', child: Text(v.preferito ? 'Togli dai preferiti' : 'Aggiungi ai preferiti')),
         const PopupMenuItem(value: 'rinomina', child: Text('Rinomina…')),
         const PopupMenuItem(value: 'condividi', child: Text('Condividi…')),
+        if (!Biblioteca.istanza.nellaCartella(v)) const PopupMenuItem(value: 'sincronizza', child: Text('Tieni sincronizzato')),
         const PopupMenuDivider(),
         const PopupMenuItem(value: 'togli', child: Text('Togli dall\'elenco')),
         const PopupMenuItem(value: 'elimina', child: Text('Elimina il file…')),

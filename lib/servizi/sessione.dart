@@ -30,7 +30,12 @@ class DocumentoAperto extends ChangeNotifier {
   EstrattoreTesto _estrattore;
 
   DocumentoAperto._(this.percorso, this.pdf, this.nativo, this.password, this.pagine, this.misure, this.etichette)
-      : _estrattore = EstrattoreTesto(pdf);
+      : _estrattore = EstrattoreTesto(pdf) {
+    aperti.add(percorso);
+  }
+
+  /// Documenti aperti in questo momento (la sincronizzazione non li sostituisce mentre si lavora).
+  static final Set<String> aperti = {};
 
   String get titolo {
     final t = pdf.proprieta()['Title']?.trim();
@@ -162,7 +167,9 @@ class DocumentoAperto extends ChangeNotifier {
     final tmp = File('$dest.codex-tmp');
     await tmp.writeAsBytes(dati, flush: true);
     await tmp.rename(dest);
+    aperti.remove(percorso);
     percorso = dest;
+    aperti.add(dest);
     _salvataA = _annulla.length;
     _daSalvare = false;
     modificato = false;
@@ -206,6 +213,7 @@ class DocumentoAperto extends ChangeNotifier {
   Uint8List byteAttuali() => pdf.modificato ? pdf.salvaIncrementale() : pdf.dati;
 
   Future<void> chiudi() async {
+    aperti.remove(percorso);
     await nativo.chiudi();
   }
 

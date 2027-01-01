@@ -23,6 +23,8 @@ dependencies:
     path: plugins/apri_file
   pdf_nativo:
     path: plugins/pdf_nativo
+  cartella_condivisa:
+    path: plugins/cartella_condivisa
 
 dev_dependencies:
   flutter_test:

@@ -239,7 +239,42 @@ class Biblioteca extends ChangeNotifier {
     v.zoom = zoom;
     if (disposizione != null) v.disposizione = disposizione;
     salva();
+    notifyListeners();
   }
+
+  /// Dati di un documento arrivati dalla cartella condivisa (pagina di lettura, preferito…).
+  void daSincronia(String percorso, Map<String, dynamic> j) {
+    var v = voce(percorso);
+    if (v == null) {
+      if (!File(percorso).existsSync()) return;
+      v = VoceBiblioteca(percorso: percorso, titolo: p.basenameWithoutExtension(percorso), aperto: DateTime.now());
+      voci.add(v);
+    }
+    if ((j['titolo'] as String?)?.isNotEmpty == true) v.titolo = j['titolo'] as String;
+    v.pagina = (j['pagina'] as num?)?.toInt() ?? v.pagina;
+    v.pagine = (j['pagine'] as num?)?.toInt() ?? v.pagine;
+    v.preferito = j['preferito'] == true;
+    v.disposizione = (j['disposizione'] as String?) ?? v.disposizione;
+    _ordina();
+    salva();
+    notifyListeners();
+  }
+
+  /// Su Mac e Windows: copia nella cartella di Codex un documento aperto da un'altra cartella,
+  /// così si sincronizza con gli altri dispositivi. Restituisce il nuovo percorso.
+  Future<String> tieniSincronizzato(VoceBiblioteca v) async {
+    final dest = await percorsoLibero(p.basename(v.percorso));
+    await File(v.percorso).copy(dest);
+    final n = registra(dest, titolo: v.titolo, pagine: v.pagine);
+    n.pagina = v.pagina;
+    n.preferito = v.preferito;
+    n.disposizione = v.disposizione;
+    salva();
+    notifyListeners();
+    return dest;
+  }
+
+  bool nellaCartella(VoceBiblioteca v) => p.isWithin(cartellaDocumenti.path, v.percorso);
 
   void preferito(VoceBiblioteca v, bool si) {
     v.preferito = si;

@@ -1,12 +1,9 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 
 import 'biblioteca.dart';
 import 'flussi.dart';
 import 'id_digitali.dart';
+import 'sincronia.dart';
 
 /// Firme, iniziali, stili degli strumenti, ID digitali (con la chiave cifrata) e azioni guidate tenuti
 /// allineati tra i dispositivi attraverso un file in una cartella condivisa (iCloud Drive, OneDrive…)
@@ -16,9 +13,6 @@ class Sincronizzazione {
   static final istanza = Sincronizzazione._();
 
   static const nomeFile = 'Codex - firme e impostazioni.json';
-  Timer? _ritardo;
-  bool _avviata = false;
-  DateTime? ultima;
 
   Future<Map<String, dynamic>> pacchetto() async {
     final imp = Impostazioni.istanza;
@@ -75,53 +69,11 @@ class Sincronizzazione {
     return nuove;
   }
 
-  File? get _fileCondiviso {
-    final c = Impostazioni.istanza.cartellaSincronizzazione.value;
-    return c.isEmpty ? null : File(p.join(c, nomeFile));
-  }
-
-  /// Legge il file condiviso, lo unisce e lo riscrive con tutto. Restituisce le voci arrivate.
+  /// La sincronizzazione vera e propria passa dalla cartella condivisa dei documenti ([Sincronia]).
   Future<int> sincronizza() async {
-    final f = _fileCondiviso;
-    if (f == null) return 0;
-    var nuove = 0;
-    if (await f.exists()) {
-      try {
-        nuove = await unisci(jsonDecode(await f.readAsString()) as Map<String, dynamic>);
-      } catch (_) {}
-    }
-    await f.parent.create(recursive: true);
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(await pacchetto()), flush: true);
-    await tmp.rename(f.path);
-    ultima = DateTime.now();
-    return nuove;
+    await Sincronia.istanza.sincronizza();
+    return 0;
   }
 
-  /// Da chiamare quando cambiano ID digitali o azioni guidate: il file condiviso si riscrive poco dopo.
-  void cambiato() {
-    if (Impostazioni.istanza.cartellaSincronizzazione.value.isEmpty) return;
-    _ritardo?.cancel();
-    _ritardo = Timer(const Duration(seconds: 3), () => sincronizza().catchError((_) => 0));
-  }
-
-  /// All'avvio dell'app: sincronizza e poi riscrive il file condiviso dopo ogni cambiamento.
-  Future<void> avvia() async {
-    if (_avviata) return;
-    _avviata = true;
-    final imp = Impostazioni.istanza;
-    void pianifica() {
-      if (imp.cartellaSincronizzazione.value.isEmpty) return;
-      _ritardo?.cancel();
-      _ritardo = Timer(const Duration(seconds: 3), () => sincronizza().catchError((_) => 0));
-    }
-
-    imp.firme.addListener(pianifica);
-    imp.stiliStrumenti.addListener(pianifica);
-    imp.autore.addListener(pianifica);
-    imp.cartellaSincronizzazione.addListener(pianifica);
-    try {
-      await sincronizza();
-    } catch (_) {}
-  }
+  void cambiato() => Sincronia.istanza.cambiato();
 }
