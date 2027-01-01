@@ -62,6 +62,12 @@ class ControlloVista extends ChangeNotifier {
 
   GestoreInterazione? gestore;
 
+  /// Si disegna solo con la penna (Apple Pencil): il dito scorre e ingrandisce anche con uno strumento attivo.
+  bool soloPenna = false;
+
+  /// Chiamato la prima volta che si usa una penna sulla pagina.
+  void Function()? suPenna;
+
   List<Corrispondenza> risultati = const [];
   int risultatoCorrente = -1;
   Selezione? selezione;
@@ -396,7 +402,10 @@ class _VistaPagineState extends State<VistaPagine> {
   }
 
   void _puntatoreGiu(PointerDownEvent e) {
+    if (e.kind == PointerDeviceKind.stylus || e.kind == PointerDeviceKind.invertedStylus) c.suPenna?.call();
     if (e.kind != PointerDeviceKind.touch && e.kind != PointerDeviceKind.stylus) return;
+    // con la sola penna, il dito non disegna: i puntatori del dito servono solo per scorrere e ingrandire
+    if (c.soloPenna && c.gestore != null && e.kind == PointerDeviceKind.stylus) return;
     _puntatori[e.pointer] = e.localPosition;
     if (_puntatori.length == 2) {
       final p = _puntatori.values.toList();
@@ -703,6 +712,7 @@ class _VistaPagineState extends State<VistaPagine> {
                   : null,
               child: c.gestore != null
                   ? GestureDetector(
+                      supportedDevices: c.soloPenna ? const {PointerDeviceKind.stylus, PointerDeviceKind.invertedStylus, PointerDeviceKind.mouse} : null,
                       onPanStart: c.gestore!.catturaTrascinamento ? (d) => _gestoInizio(d.localPosition) : null,
                       onPanUpdate: c.gestore!.catturaTrascinamento ? (d) => _gestoMovimento(d.localPosition) : null,
                       onPanEnd: c.gestore!.catturaTrascinamento ? (_) => _gestoFine() : null,
@@ -714,7 +724,7 @@ class _VistaPagineState extends State<VistaPagine> {
                           if (p != null) c.gestore?.sopra(p.$1, p.$2, p.$3);
                         },
                         child: ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: c.gestore!.catturaTrascinamento ? <PointerDeviceKind>{} : null),
+                          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: c.gestore!.catturaTrascinamento ? (c.soloPenna ? const {PointerDeviceKind.touch, PointerDeviceKind.trackpad} : <PointerDeviceKind>{}) : null),
                           child: ClipRect(child: vista),
                         ),
                       ),

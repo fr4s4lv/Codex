@@ -24,6 +24,15 @@ class Impostazioni {
 
   /// Colori e spessori scelti per ogni strumento di commento.
   final stiliStrumenti = ValueNotifier<Map<String, dynamic>>(const {});
+
+  /// Sull'iPad con Apple Pencil (o con una penna): si disegna solo con la penna, il dito scorre e ingrandisce.
+  final soloPenna = ValueNotifier<bool>(false);
+
+  /// true dopo che Codex ha visto una penna la prima volta (per attivare [soloPenna] da solo una volta sola).
+  final pennaVista = ValueNotifier<bool>(false);
+
+  /// Cartella condivisa (iCloud Drive, OneDrive, Dropbox…) in cui tenere allineate firme, ID digitali e azioni.
+  final cartellaSincronizzazione = ValueNotifier<String>('');
   late File _file;
 
   Future<void> carica() async {
@@ -38,11 +47,14 @@ class Impostazioni {
       autore.value = (j['autore'] as String?) ?? '';
       firme.value = [for (final f in (j['firme'] as List? ?? const [])) Map<String, dynamic>.from(f as Map)];
       stiliStrumenti.value = Map<String, dynamic>.from((j['stili'] as Map?) ?? const {});
+      soloPenna.value = j['soloPenna'] == true;
+      pennaVista.value = j['pennaVista'] == true;
+      cartellaSincronizzazione.value = (j['sincronizzazione'] as String?) ?? '';
     } catch (_) {}
     if (autore.value.isEmpty) {
       autore.value = Platform.environment['USERNAME'] ?? Platform.environment['USER'] ?? '';
     }
-    for (final n in [tema, modalitaNotte, disposizione, mostraAnnotazioni, autore, firme, stiliStrumenti]) {
+    for (final n in <Listenable>[tema, modalitaNotte, disposizione, mostraAnnotazioni, autore, firme, stiliStrumenti, soloPenna, pennaVista, cartellaSincronizzazione]) {
       n.addListener(salva);
     }
   }
@@ -57,6 +69,9 @@ class Impostazioni {
         'autore': autore.value,
         'firme': firme.value,
         'stili': stiliStrumenti.value,
+        'soloPenna': soloPenna.value,
+        'pennaVista': pennaVista.value,
+        'sincronizzazione': cartellaSincronizzazione.value,
       }));
     } catch (_) {}
   }

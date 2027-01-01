@@ -79,9 +79,9 @@ class _Evidenze extends GestoreInterazione {
 }
 
 class ConfrontaSchermata extends StatefulWidget {
-  const ConfrontaSchermata({super.key, required this.vecchio, required this.nuovo, this.chiudiNuovo = false});
+  const ConfrontaSchermata({super.key, required this.vecchio, required this.nuovo, this.chiudiNuovo = false, this.chiudiVecchio = false});
   final DocumentoAperto vecchio, nuovo;
-  final bool chiudiNuovo;
+  final bool chiudiNuovo, chiudiVecchio;
 
   @override
   State<ConfrontaSchermata> createState() => _ConfrontaSchermataState();
@@ -110,6 +110,7 @@ class _ConfrontaSchermataState extends State<ConfrontaSchermata> {
     _dA.dispose();
     _dB.dispose();
     if (widget.chiudiNuovo) widget.nuovo.chiudi();
+    if (widget.chiudiVecchio) widget.vecchio.chiudi();
     super.dispose();
   }
 

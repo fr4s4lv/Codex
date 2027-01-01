@@ -9,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:pdf_nativo/pdf_nativo.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../widget/impostazioni_dialogo.dart';
+import 'flussi_schermata.dart';
 import '../motore.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/creazione.dart';
@@ -140,6 +142,12 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
         Row(children: [
           Text('Codex', style: tema.textTheme.displayMedium?.copyWith(color: tema.colorScheme.primary)),
           const Spacer(),
+          IconButton(
+            tooltip: 'Azioni guidate ed elaborazione di più file',
+            icon: const Icon(Icons.playlist_play),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FlussiSchermata())),
+          ),
+          IconButton(tooltip: 'Impostazioni', icon: const Icon(Icons.settings_outlined), onPressed: () => mostraImpostazioni(context)),
           _MenuTema(),
         ]),
         const SizedBox(height: 2),

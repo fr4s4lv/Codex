@@ -32,7 +32,7 @@ Future<bool> conferma(BuildContext context, String titolo, String testo, {String
 }
 
 Future<String?> chiediTesto(BuildContext context, String titolo, String suggerimento,
-    {String iniziale = '', bool segreto = false, TextInputType? tastiera, String conferma = 'OK', String? errore}) {
+    {String iniziale = '', bool segreto = false, TextInputType? tastiera, String conferma = 'OK', String? errore, bool multiriga = false}) {
   final campo = TextEditingController(text: iniziale);
   campo.selection = TextSelection(baseOffset: 0, extentOffset: iniziale.length);
   var nascosto = segreto;
@@ -47,7 +47,9 @@ Future<String?> chiediTesto(BuildContext context, String titolo, String suggerim
             controller: campo,
             autofocus: true,
             obscureText: nascosto,
-            keyboardType: tastiera,
+            keyboardType: multiriga ? TextInputType.multiline : tastiera,
+            minLines: multiriga ? 2 : 1,
+            maxLines: multiriga ? 8 : 1,
             decoration: InputDecoration(
               hintText: suggerimento,
               errorText: errore,

@@ -8,6 +8,7 @@ import 'package:pdf_nativo/pdf_nativo.dart';
 
 import '../motore.dart';
 import 'biblioteca.dart';
+import 'versioni.dart';
 
 /// Un documento aperto: il motore di Codex (struttura, testo, modifiche) e il
 /// visualizzatore del sistema (disegno delle pagine), tenuti allineati.
@@ -154,6 +155,10 @@ class DocumentoAperto extends ChangeNotifier {
     final intero = completo || salvaPerIntero;
     final dati = intero ? pdf.salvaCompleto() : pdf.salvaIncrementale();
     final dest = come ?? percorso;
+    // cronologia: si tiene la versione che sta per essere sovrascritta
+    final descrizione = [for (var i = _salvataA; i < _annulla.length; i++) if (i >= 0) _annulla[i].$1].toSet().join(', ');
+    if (come != null && come != percorso) await Versioni.istanza.sposta(percorso, come);
+    await Versioni.istanza.conserva(dest, descrizione: descrizione.isEmpty ? 'Versione precedente' : 'Prima di: $descrizione');
     final tmp = File('$dest.codex-tmp');
     await tmp.writeAsBytes(dati, flush: true);
     await tmp.rename(dest);

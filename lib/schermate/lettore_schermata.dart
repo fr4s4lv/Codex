@@ -26,6 +26,9 @@ import '../widget/proprieta_campo.dart';
 import '../widget/sicurezza.dart';
 import '../widget/strumenti_documento.dart';
 import 'confronta_schermata.dart';
+import 'flussi_schermata.dart';
+import '../widget/versioni_dialogo.dart';
+import '../widget/scrittura.dart';
 import '../motore/elementi.dart';
 import '../motore/decorazioni.dart';
 import '../motore/modifica_testo.dart';
@@ -87,6 +90,14 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     super.initState();
     final imp = Impostazioni.istanza;
     _controllo.notte = imp.modalitaNotte.value;
+    _controllo.soloPenna = imp.soloPenna.value;
+    imp.soloPenna.addListener(_pennaCambiata);
+    _controllo.suPenna = () {
+      if (imp.pennaVista.value) return;
+      imp.pennaVista.value = true;
+      imp.soloPenna.value = true;
+      if (mounted) avviso(context, 'Penna rilevata: si disegna con la penna e si scorre con il dito (si cambia dal menu Altro)');
+    };
     _controllo.disposizione = imp.disposizione.value;
     final v = Biblioteca.istanza.voce(doc.percorso);
     if (v != null && v.zoom > 0) {
@@ -110,6 +121,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
   void dispose() {
     Biblioteca.istanza.aggiornaPosizione(doc.percorso, _controllo.paginaCorrente, _controllo.adattamento == Adattamento.libero ? _controllo.zoom : 0);
     _controllo.removeListener(_aggiorna);
+    Impostazioni.istanza.soloPenna.removeListener(_pennaCambiata);
     doc.removeListener(_aggiorna);
     _commenti.removeListener(_aggiorna);
     _compila.removeListener(_aggiorna);
@@ -126,6 +138,11 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     _fuocoRicerca.dispose();
     doc.chiudi();
     super.dispose();
+  }
+
+  void _pennaCambiata() {
+    _controllo.soloPenna = Impostazioni.istanza.soloPenna.value;
+    _controllo.aggiorna();
   }
 
   void _aggiorna() {
@@ -603,6 +620,12 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         confrontaCon(context, doc);
       case 'riduci':
         riduciDimensioni(context, doc);
+      case 'azioni':
+        scegliEdEseguiFlusso(context, doc);
+      case 'versioni':
+        mostraVersioni(context, doc, apriCopia: (copia) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: copia))));
+      case 'penna':
+        imp.soloPenna.value = !imp.soloPenna.value;
     }
   }
 
@@ -823,6 +846,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             _voce('ocr', Icons.document_scanner_outlined, 'Riconosci il testo (OCR)…'),
             _voce('confronta', Icons.compare_outlined, 'Confronta con un altro documento…'),
             _voce('riduci', Icons.compress, 'Riduci le dimensioni del file…'),
+            _voce('azioni', Icons.playlist_play, 'Azioni guidate…'),
+            _voce('versioni', Icons.history, 'Cronologia delle versioni…'),
             const PopupMenuDivider(),
             _voce('larghezza', Icons.swap_horiz, 'Adatta alla larghezza', scelta: c.adattamento == Adattamento.larghezza),
             _voce('pagina', Icons.fit_screen_outlined, 'Pagina intera', scelta: c.adattamento == Adattamento.pagina),
@@ -837,6 +862,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             _voce('ruotaS', Icons.rotate_left, 'Ruota la vista a sinistra'),
             _voce('notte', Icons.dark_mode_outlined, 'Modalità notte', scelta: c.notte),
             _voce('mano', Icons.pan_tool_outlined, 'Strumento mano', scelta: c.strumento == Strumento.mano),
+            _voce('penna', Icons.edit, 'Disegna solo con la penna', scelta: c.soloPenna),
             _voce('vai', Icons.numbers, 'Vai alla pagina…'),
             const PopupMenuDivider(),
             _voce('proprieta', Icons.info_outline, 'Proprietà del documento…'),
@@ -1008,6 +1034,13 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
                     doc.modifica('Elimina commento', () => doc.pdf.eliminaAnnotazione(a), testoCambiato: false);
                   },
                   suAllegato: _commenti.selezionata!.tipo == 'FileAttachment' ? () => _salvaAllegato(_commenti.selezionata!) : null,
+                  suTesto: _commenti.selezionata!.tipo == 'Ink'
+                      ? () {
+                          final a = _commenti.selezionata!;
+                          _commenti.selezionata = null;
+                          scritturaInTesto(context, doc, a);
+                        }
+                      : null,
                 ),
               ),
           ]),
@@ -1018,10 +1051,10 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
 }
 
 class _AzioniCommento extends StatelessWidget {
-  const _AzioniCommento({required this.a, required this.suModifica, required this.suElimina, this.suAllegato});
+  const _AzioniCommento({required this.a, required this.suModifica, required this.suElimina, this.suAllegato, this.suTesto});
   final Annotazione a;
   final VoidCallback suModifica, suElimina;
-  final VoidCallback? suAllegato;
+  final VoidCallback? suAllegato, suTesto;
 
   @override
   Widget build(BuildContext context) {
@@ -1035,6 +1068,7 @@ class _AzioniCommento extends StatelessWidget {
           Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(nomeTipo(a.tipo), style: Theme.of(context).textTheme.titleSmall)),
           IconButton(tooltip: a.tipo == 'FreeText' ? 'Modifica il testo' : 'Commento', icon: const Icon(Icons.edit_outlined), onPressed: suModifica),
           if (suAllegato != null) IconButton(tooltip: 'Salva l\'allegato', icon: const Icon(Icons.download_outlined), onPressed: suAllegato),
+          if (suTesto != null) IconButton(tooltip: 'Trasforma la scrittura a mano in testo', icon: const Icon(Icons.text_fields), onPressed: suTesto),
           IconButton(tooltip: 'Elimina (Canc)', icon: const Icon(Icons.delete_outline), onPressed: suElimina),
         ]),
       ),

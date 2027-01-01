@@ -147,45 +147,58 @@ Future<void> riconosciTesto(BuildContext context, DocumentoAperto doc, {int? pag
   );
   if (ok != true || !context.mounted) return;
   final pagine = switch (scelta) { 'senza' => senza, 'corrente' => [paginaCorrente!], _ => [for (var i = 0; i < doc.pagine.length; i++) i] };
-  await FontApp.carica();
-  if (!context.mounted) return;
-  final risultati = <int, List<ParolaOcr>>{};
   String? errore;
+  var esito = (0, 0);
   await conAvanzamento(context, 'Riconoscimento del testo', (a) async {
-    for (var k = 0; k < pagine.length && !a.annullato; k++) {
-      final i = pagine[k];
-      a.testo.value = 'Pagina ${i + 1} (${k + 1} di ${pagine.length})';
-      a.fatto.value = k / pagine.length;
-      try {
-        // circa 300 punti per pollice: buona precisione anche per il testo piccolo
-        final png = await _pngPagina(doc, i, 300 / 72, latoMassimo: Platform.isWindows ? 2600 : 4200);
-        final parole = await DocumentoNativo.riconosciTesto(png, lingue: lingue.toList());
-        final m = doc.misure[i];
-        risultati[i] = [for (final (t, x0, y0, x1, y1) in parole) ParolaOcr(t, x0 * m.width, y0 * m.height, x1 * m.width, y1 * m.height)];
-      } on ErrorePdfNativo catch (e) {
-        errore = e.messaggio;
-        break;
-      }
+    try {
+      esito = await eseguiOcr(doc, pagine, lingue.toList(), annullato: () => a.annullato, avanzamento: (k, i) {
+        a.testo.value = 'Pagina ${i + 1} (${k + 1} di ${pagine.length})';
+        a.fatto.value = k / pagine.length;
+      });
+    } on ErrorePdfNativo catch (e) {
+      errore = e.messaggio;
     }
-    a.fatto.value = 1;
   });
   if (!context.mounted) return;
-  if (errore != null && risultati.isEmpty) {
+  if (errore != null) {
     avviso(context, 'Riconoscimento non riuscito: $errore');
     return;
   }
+  final (np, parole) = esito;
+  avviso(context, parole == 0 ? 'Nessun testo riconosciuto' : 'Testo riconosciuto in $np ${np == 1 ? 'pagina' : 'pagine'} ($parole parole)');
+}
+
+/// Riconoscimento del testo senza finestre (anche per l'elaborazione in serie): (pagine, parole).
+Future<(int, int)> eseguiOcr(DocumentoAperto doc, List<int> pagine, List<String> lingue, {bool Function()? annullato, void Function(int k, int pagina)? avanzamento}) async {
+  await FontApp.carica();
+  final risultati = <int, List<ParolaOcr>>{};
+  for (var k = 0; k < pagine.length && !(annullato?.call() ?? false); k++) {
+    final i = pagine[k];
+    avanzamento?.call(k, i);
+    // circa 300 punti per pollice: buona precisione anche per il testo piccolo
+    final png = await _pngPagina(doc, i, 300 / 72, latoMassimo: Platform.isWindows ? 2600 : 4200);
+    final parole = await DocumentoNativo.riconosciTesto(png, lingue: lingue);
+    final m = doc.misure[i];
+    risultati[i] = [for (final (t, x0, y0, x1, y1) in parole) ParolaOcr(t, x0 * m.width, y0 * m.height, x1 * m.width, y1 * m.height)];
+  }
   final font = FontApp.senzaGrazie?.dati;
   var parole = 0;
-  await doc.modifica('Riconosci il testo', () {
-    for (final e in risultati.entries) {
-      doc.pdf.aggiungiStratoOcr(e.key, e.value, fontTrueType: font);
-      parole += e.value.length;
-    }
-  });
-  if (context.mounted) {
-    avviso(context, parole == 0 ? 'Nessun testo riconosciuto' : 'Testo riconosciuto in ${risultati.length} ${risultati.length == 1 ? 'pagina' : 'pagine'} ($parole parole)');
+  if (risultati.values.any((l) => l.isNotEmpty)) {
+    await doc.modifica('Riconosci il testo', () {
+      for (final e in risultati.entries) {
+        doc.pdf.aggiungiStratoOcr(e.key, e.value, fontTrueType: font);
+        parole += e.value.length;
+      }
+    });
   }
+  return (risultati.values.where((l) => l.isNotEmpty).length, parole);
 }
+
+/// Pagine senza testo (scansioni) o con uno strato di testo già aggiunto da Codex.
+List<int> pagineDaRiconoscere(DocumentoAperto doc) => [
+      for (var i = 0; i < doc.pagine.length; i++)
+        if (doc.pdf.paginaSenzaTesto(doc.testo(i)) || doc.pdf.haStratoOcr(i)) i,
+    ];
 
 // -----------------------------------------------------------------------------
 // Esportazione

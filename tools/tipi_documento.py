@@ -17,6 +17,12 @@ def aggiorna(percorso, mac):
         p['UIFileSharingEnabled'] = True
         p['LSSupportsOpeningDocumentsInPlace'] = True
         p['UISupportsDocumentBrowser'] = False
+        # iPad: Split View e Slide Over (accanto ad altre app) in tutte le orientazioni
+        p['UIRequiresFullScreen'] = False
+        p['UISupportedInterfaceOrientations~ipad'] = [
+            'UIInterfaceOrientationPortrait', 'UIInterfaceOrientationPortraitUpsideDown',
+            'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+        p['NSCameraUsageDescription'] = p.get('NSCameraUsageDescription', 'Per scansionare i documenti con la fotocamera.')
     with open(percorso, 'wb') as f:
         plistlib.dump(p, f)
     print('tipo PDF aggiunto a', percorso)

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../motore/firma/pkcs12.dart';
+import 'sincronizzazione.dart';
 
 /// ID digitale conservato da Codex: certificato leggibile, chiave privata cifrata con la sua password.
 class VoceId {
@@ -63,6 +64,7 @@ class IdDigitali {
     await f.writeAsString(jsonEncode(dati), flush: true);
     final v = VoceId(f, dati);
     sbloccati[f.path] = id;
+    Sincronizzazione.istanza.cambiato();
     return v;
   }
 
@@ -80,6 +82,16 @@ class IdDigitali {
 
   /// Esporta il certificato (solo la parte pubblica) per chi deve verificare le firme.
   Uint8List certificatoPubblico(VoceId v) => v.certificato.der;
+
+  /// Aggiunge un ID già cifrato (dalla sincronizzazione), se non c'è già. true se è nuovo.
+  Future<bool> aggiungiDati(Map<String, dynamic> dati) async {
+    final c = Certificato(base64Decode(dati['certificato'] as String));
+    final d = await _cartella();
+    final f = File(p.join(d.path, '${c.impronta.substring(0, 16)}.json'));
+    if (await f.exists()) return false;
+    await f.writeAsString(jsonEncode(dati), flush: true);
+    return true;
+  }
 
   Future<void> elimina(VoceId v) async {
     sbloccati.remove(v.file.path);
