@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../motore.dart';
 import '../servizi/disegno.dart';
 import '../servizi/sessione.dart';
+import '../motore/decorazioni.dart';
+import 'dialoghi.dart';
 import 'vista_pagine.dart';
 
 /// Miniature delle pagine.
@@ -204,6 +206,25 @@ class _PannelloSegnalibriState extends State<PannelloSegnalibri> {
                 padding: const EdgeInsets.only(left: 6),
                 child: Text(widget.doc.etichette[s.destinazione!.pagina], style: tema.textTheme.bodySmall),
               ),
+            PopupMenuButton<String>(
+              iconSize: 16,
+              padding: EdgeInsets.zero,
+              tooltip: 'Modifica',
+              onSelected: (a) => _azione(s, a),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'rinomina', child: Text('Rinomina…')),
+                PopupMenuItem(value: 'qui', child: Text('Punta alla pagina corrente')),
+                PopupMenuItem(value: 'figlio', child: Text('Aggiungi sotto…')),
+                PopupMenuItem(value: 'grassetto', child: Text('Grassetto')),
+                PopupMenuDivider(),
+                PopupMenuItem(value: 'su', child: Text('Sposta su')),
+                PopupMenuItem(value: 'giu', child: Text('Sposta giù')),
+                PopupMenuItem(value: 'dentro', child: Text('Rientra (dentro il precedente)')),
+                PopupMenuItem(value: 'fuori', child: Text('Riporta al livello superiore')),
+                PopupMenuDivider(),
+                PopupMenuItem(value: 'elimina', child: Text('Elimina')),
+              ],
+            ),
           ]),
         ),
       ));
@@ -212,17 +233,105 @@ class _PannelloSegnalibriState extends State<PannelloSegnalibri> {
     return out;
   }
 
+  Future<void> _salva(List<NuovoSegnalibro> albero, String cosa) =>
+      widget.doc.modifica(cosa, () => widget.doc.pdf.scriviSegnalibri(albero), testoCambiato: false);
+
+  /// Posizione di un segnalibro nell'albero: (elenco che lo contiene, indice).
+  (List<NuovoSegnalibro>, int)? _trova(List<NuovoSegnalibro> l, List<int> via) {
+    var elenco = l;
+    for (var k = 0; k < via.length - 1; k++) {
+      if (via[k] >= elenco.length) return null;
+      elenco = elenco[via[k]].figli;
+    }
+    return via.last < elenco.length ? (elenco, via.last) : null;
+  }
+
+  List<int>? _percorso(List<Segnalibro> l, Segnalibro s, [List<int> pre = const []]) {
+    for (var i = 0; i < l.length; i++) {
+      if (identical(l[i], s)) return [...pre, i];
+      final r = _percorso(l[i].figli, s, [...pre, i]);
+      if (r != null) return r;
+    }
+    return null;
+  }
+
+  Future<void> _aggiungi() async {
+    final t = await chiediTesto(context, 'Nuovo segnalibro', 'Titolo', conferma: 'Aggiungi');
+    if (t == null || t.trim().isEmpty) return;
+    final albero = NuovoSegnalibro.da(_voci);
+    albero.add(NuovoSegnalibro(t.trim(), widget.controllo.paginaCorrente));
+    await _salva(albero, 'Nuovo segnalibro');
+  }
+
+  Future<void> _azione(Segnalibro s, String a) async {
+    final via = _percorso(_voci, s);
+    if (via == null) return;
+    final albero = NuovoSegnalibro.da(_voci);
+    final pos = _trova(albero, via);
+    if (pos == null) return;
+    final (l, i) = pos;
+    switch (a) {
+      case 'rinomina':
+        final t = await chiediTesto(context, 'Rinomina segnalibro', 'Titolo', iniziale: l[i].titolo, conferma: 'Rinomina');
+        if (t == null || t.trim().isEmpty) return;
+        l[i].titolo = t.trim();
+      case 'qui':
+        l[i].pagina = widget.controllo.paginaCorrente;
+        l[i].y = null;
+      case 'figlio':
+        final t = await chiediTesto(context, 'Nuovo segnalibro', 'Titolo', conferma: 'Aggiungi');
+        if (t == null || t.trim().isEmpty) return;
+        l[i].figli.add(NuovoSegnalibro(t.trim(), widget.controllo.paginaCorrente));
+        l[i].aperto = true;
+      case 'su':
+        if (i == 0) return;
+        final x = l.removeAt(i);
+        l.insert(i - 1, x);
+      case 'giu':
+        if (i >= l.length - 1) return;
+        final x = l.removeAt(i);
+        l.insert(i + 1, x);
+      case 'dentro':
+        if (i == 0) return;
+        final x = l.removeAt(i);
+        l[i - 1].figli.add(x);
+        l[i - 1].aperto = true;
+      case 'fuori':
+        if (via.length < 2) return;
+        final padre = _trova(albero, via.sublist(0, via.length - 1))!;
+        final x = l.removeAt(i);
+        padre.$1.insert(padre.$2 + 1, x);
+      case 'grassetto':
+        l[i].grassetto = !l[i].grassetto;
+      case 'elimina':
+        l.removeAt(i);
+    }
+    await _salva(albero, 'Segnalibri');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final barra = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+      child: Row(children: [
+        Expanded(child: Text('Segnalibri', style: Theme.of(context).textTheme.titleSmall)),
+        IconButton(tooltip: 'Nuovo segnalibro alla pagina corrente', icon: const Icon(Icons.bookmark_add_outlined), onPressed: _aggiungi),
+      ]),
+    );
     if (_voci.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Il documento non ha segnalibri.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+      return Column(children: [
+        barra,
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Il documento non ha segnalibri.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ),
         ),
-      );
+      ]);
     }
-    return ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: _righe(_voci, 0));
+    return Column(children: [barra, Expanded(child: ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: _righe(_voci, 0)))]);
   }
 }
 

@@ -13,6 +13,7 @@ import '../servizi/biblioteca.dart';
 import '../servizi/disegno.dart';
 import '../servizi/immagini_app.dart';
 import '../servizi/sessione.dart';
+import 'decora.dart';
 import 'dialoghi.dart';
 
 /// Organizza pagine: miniature con selezione multipla, trascinamento per riordinare e tutte le operazioni sulle pagine.
@@ -403,6 +404,7 @@ class _OrganizzaPagineState extends State<OrganizzaPagine> {
           _azione(Icons.find_replace, 'Sostituisci', _sostituisci),
           _azione(Icons.crop, 'Ritaglia', _ritaglia),
           _azione(Icons.call_split, 'Dividi', _dividi),
+          MenuDecora(doc: doc),
           const SizedBox(width: 12),
           const Icon(Icons.photo_size_select_small, size: 18),
           SizedBox(width: 120, child: Slider(value: _lato, min: 90, max: 320, onChanged: (v) => setState(() => _lato = v))),

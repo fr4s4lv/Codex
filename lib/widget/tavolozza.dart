@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../strumenti/commenti.dart';
+import '../motore/elementi.dart';
 import '../strumenti/compila.dart';
+import '../strumenti/modifica.dart';
 
 const coloriTavolozza = [
   0xFFFFE03A, 0xFFFFB13B, 0xFFFF7A7A, 0xFFFF6FD0, 0xFFB38BFF, 0xFF7FD3FF, 0xFF7CE08A, 0xFFBDBDBD, //
@@ -282,6 +284,72 @@ class TavolozzaCompila extends StatelessWidget {
                 StrumentoCompila.campi => gestore.campi.isEmpty ? 'Il documento non ha campi: usare gli strumenti per scrivere sulla pagina.' : 'Toccare un campo per compilarlo; Tab passa al successivo.',
                 StrumentoCompila.firma || StrumentoCompila.iniziali => 'Toccare dove firmare (o un campo firma).',
                 _ => 'Toccare il punto della pagina.',
+              }, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class TavolozzaModifica extends StatelessWidget {
+  const TavolozzaModifica({super.key, required this.gestore, required this.suTrovaSostituisci, required this.suSostituisciImmagine, required this.suRitaglia, required this.suStileTracciato});
+  final GestoreModifica gestore;
+  final VoidCallback suTrovaSostituisci;
+  final VoidCallback suSostituisciImmagine, suRitaglia, suStileTracciato;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: gestore,
+      builder: (context, _) {
+        final t = gestore.strumento;
+        final e = gestore.elementoScelto, b = gestore.bloccoScelto;
+        final immagine = e != null && (e.tipo == TipoElemento.immagine || e.tipo == TipoElemento.immagineInLinea || e.tipo == TipoElemento.modulo);
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              for (final k in StrumentoModifica.values)
+                IconButton(
+                  tooltip: nomiModifica[k],
+                  isSelected: t == k,
+                  style: IconButton.styleFrom(backgroundColor: t == k ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14) : null),
+                  icon: Icon(iconeModifica[k], size: 21),
+                  onPressed: () => gestore.scegli(k),
+                ),
+              _separatore(),
+              TextButton.icon(onPressed: suTrovaSostituisci, icon: const Icon(Icons.find_replace, size: 20), label: const Text('Trova e sostituisci')),
+              if (b != null) ...[
+                _separatore(),
+                TextButton.icon(onPressed: b.modificabile ? () => gestore.apriEditor(b) : null, icon: const Icon(Icons.edit, size: 20), label: const Text('Modifica il testo')),
+                IconButton(tooltip: 'Elimina il testo', icon: const Icon(Icons.delete_outline), onPressed: gestore.elimina),
+              ],
+              if (e != null) ...[
+                _separatore(),
+                IconButton(tooltip: 'Ruota a sinistra', icon: const Icon(Icons.rotate_left), onPressed: () => gestore.operazioneElemento('Ruota', (p, x) => gestore.doc.pdf.ruotaElemento(p, x, -90))),
+                IconButton(tooltip: 'Ruota a destra', icon: const Icon(Icons.rotate_right), onPressed: () => gestore.operazioneElemento('Ruota', (p, x) => gestore.doc.pdf.ruotaElemento(p, x, 90))),
+                IconButton(tooltip: 'Capovolgi in orizzontale', icon: const Icon(Icons.flip), onPressed: () => gestore.operazioneElemento('Capovolgi', (p, x) => gestore.doc.pdf.capovolgiElemento(p, x))),
+                IconButton(
+                    tooltip: 'Capovolgi in verticale',
+                    icon: const RotatedBox(quarterTurns: 1, child: Icon(Icons.flip)),
+                    onPressed: () => gestore.operazioneElemento('Capovolgi', (p, x) => gestore.doc.pdf.capovolgiElemento(p, x, orizzontale: false))),
+                if (immagine) IconButton(tooltip: 'Ritaglia', icon: const Icon(Icons.crop), onPressed: suRitaglia),
+                if (e.tipo == TipoElemento.immagine) IconButton(tooltip: 'Sostituisci l\'immagine', icon: const Icon(Icons.swap_horiz), onPressed: suSostituisciImmagine),
+                if (e.tipo == TipoElemento.tracciato) IconButton(tooltip: 'Colore e spessore', icon: const Icon(Icons.palette_outlined), onPressed: suStileTracciato),
+                IconButton(tooltip: 'Porta in primo piano', icon: const Icon(Icons.flip_to_front), onPressed: () => gestore.operazioneElemento('Primo piano', (p, x) => gestore.doc.pdf.ordineElemento(p, x, primoPiano: true))),
+                IconButton(tooltip: 'Porta sullo sfondo', icon: const Icon(Icons.flip_to_back), onPressed: () => gestore.operazioneElemento('Sfondo', (p, x) => gestore.doc.pdf.ordineElemento(p, x, primoPiano: false))),
+                IconButton(tooltip: 'Elimina', icon: const Icon(Icons.delete_outline), onPressed: gestore.elimina),
+              ],
+              const SizedBox(width: 8),
+              Text(switch (t) {
+                StrumentoModifica.seleziona => 'Toccare un testo o un oggetto; doppio tocco per modificare il testo; trascinare per spostare, gli angoli per ridimensionare.',
+                StrumentoModifica.aggiungiTesto => 'Toccare dove scrivere, o trascinare per dare la larghezza.',
+                StrumentoModifica.aggiungiImmagine => 'Toccare o trascinare un riquadro per l\'immagine.',
+                StrumentoModifica.collegamento => 'Trascinare il riquadro del collegamento.',
               }, style: Theme.of(context).textTheme.bodySmall),
             ]),
           ),

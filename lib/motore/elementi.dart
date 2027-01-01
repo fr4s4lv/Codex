@@ -257,6 +257,41 @@ extension ElementiPagina on PdfDocumento {
     p.impostaOperazioni(out);
   }
 
+  /// Porta l'elemento davanti a tutto (o dietro a tutto), con il suo stato grafico.
+  void ordineElemento(int pagina, ElementoPagina e, {required bool primoPiano}) {
+    final p = pagine()[pagina];
+    final ops = p.operazioni();
+    final spostate = <Operazione>[Operazione('q'), Operazione('cm', e.matrice.comeOperandi())];
+    List<PdfOggetto> n(List<double> v) => [for (final x in v) PdfNumero.reale(x)];
+    if (e.tipo == TipoElemento.tracciato) {
+      final t = e.coloreTratto ?? const [0.0], f = e.coloreRiempimento ?? const [0.0];
+      spostate.add(Operazione(t.length == 3 ? 'RG' : (t.length == 4 ? 'K' : 'G'), n(t)));
+      spostate.add(Operazione(f.length == 3 ? 'rg' : (f.length == 4 ? 'k' : 'g'), n(f)));
+      final s = e.matrice.scalaMedia == 0 ? 1.0 : e.matrice.scalaMedia;
+      spostate.add(Operazione('w', [PdfNumero.reale(e.spessore / s)]));
+    }
+    final resto = <Operazione>[];
+    for (var i = 0; i < ops.length; i++) {
+      if (i >= e.inizio && i <= e.operazione) {
+        final op = ops[i];
+        if (e.tipo != TipoElemento.tracciato || _costruzione.contains(op.operatore) || i == e.operazione) {
+          spostate.add(op);
+        } else {
+          resto.add(op);
+          if (!_colore.contains(op.operatore)) spostate.add(op);
+        }
+        continue;
+      }
+      resto.add(ops[i]);
+    }
+    spostate.add(Operazione('Q'));
+    if (primoPiano) {
+      p.impostaOperazioni([Operazione('q'), ...resto, Operazione('Q'), ...spostate]);
+    } else {
+      p.impostaOperazioni([...spostate, ...resto]);
+    }
+  }
+
   /// Sostituisce l'immagine con un'altra (già aggiunta al documento), nello stesso riquadro.
   void sostituisciImmagine(int pagina, ElementoPagina e, PdfRif nuova) {
     final p = pagine()[pagina];

@@ -18,6 +18,12 @@ import '../servizi/disegno.dart';
 import '../servizi/sessione.dart';
 import '../strumenti/commenti.dart';
 import '../strumenti/compila.dart';
+import '../strumenti/modifica.dart';
+import '../motore/elementi.dart';
+import '../motore/decorazioni.dart';
+import '../motore/modifica_testo.dart';
+import '../servizi/font_app.dart';
+import '../servizi/immagini_app.dart';
 import '../widget/dialoghi.dart';
 import '../widget/firma.dart';
 import '../widget/organizza_pagine.dart';
@@ -28,7 +34,7 @@ import '../widget/vista_pagine.dart';
 
 enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti }
 
-enum Modalita { lettura, commenti, compila, pagine }
+enum Modalita { lettura, commenti, compila, modifica, pagine }
 
 class LettoreSchermata extends StatefulWidget {
   const LettoreSchermata({super.key, required this.doc, this.modalita = Modalita.lettura});
@@ -63,6 +69,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     scegliDaElenco: _scegliDaElenco,
   );
 
+  late final GestoreModifica _modifica = GestoreModifica(doc: doc, aggiungiImmagine: _aggiungiImmagine, nuovoCollegamento: _nuovoCollegamento);
+
   DocumentoAperto get doc => widget.doc;
 
   @override
@@ -80,6 +88,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     doc.addListener(_aggiorna);
     _commenti.addListener(_aggiorna);
     _compila.addListener(_aggiorna);
+    _modifica.addListener(_aggiorna);
     _impostaModalita(_modalita);
     if (v != null && v.pagina > 0 && v.pagina < doc.misure.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _controllo.vaiA(v.pagina));
@@ -94,6 +103,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     _commenti.removeListener(_aggiorna);
     _compila.removeListener(_aggiorna);
     _compila.dispose();
+    _modifica.removeListener(_aggiorna);
+    _modifica.dispose();
     _disegnatore.dispose();
     _campoPagina.dispose();
     _fuocoPagina.dispose();
@@ -116,6 +127,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     _controllo.gestore = switch (m) {
       Modalita.commenti => _commenti,
       Modalita.compila => _compila,
+      Modalita.modifica => _modifica,
       _ => null,
     };
     _controllo.selezione = null;
@@ -216,6 +228,179 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     if (dest == null) return;
     await File(dest).writeAsBytes(d.$2);
     if (mounted) avviso(context, 'Allegato salvato: ${p.basename(dest)}');
+  }
+
+  Future<void> _aggiungiImmagine(int pagina, Rettangolo r) async {
+    final f = await FilePicker.platform.pickFiles(dialogTitle: 'Immagine da aggiungere', type: FileType.custom, allowedExtensions: estensioniImmagini);
+    final pth = f?.files.single.path;
+    if (pth == null) return;
+    final pi = await preparaImmagine(await File(pth).readAsBytes());
+    if (pi == null) {
+      if (mounted) avviso(context, 'Immagine non leggibile');
+      return;
+    }
+    await doc.modifica('Aggiungi immagine', () {
+      final im = pi.nel(doc.pdf);
+      if (im == null) return;
+      // l'immagine entra nel riquadro con le sue proporzioni
+      final rot = doc.pagine[pagina].rotazione % 180 != 0;
+      final prop = rot ? 1 / im.proporzione : im.proporzione;
+      var w = r.larghezza, h = w / prop;
+      if (h > r.altezza && r.altezza > 20) {
+        h = r.altezza;
+        w = h * prop;
+      }
+      doc.pdf.aggiungiImmagineAPagina(pagina, im.rif, Rettangolo(r.x0, r.y1 - h, r.x0 + w, r.y1));
+    });
+  }
+
+  Future<void> _nuovoCollegamento(int pagina, Rettangolo r) async {
+    final t = await chiediTesto(context, 'Nuovo collegamento', 'Indirizzo web (https://…) o numero di pagina', conferma: 'Crea');
+    if (t == null || t.trim().isEmpty) return;
+    final v = t.trim();
+    final n = int.tryParse(v);
+    await doc.modifica('Collegamento', () {
+      if (n != null && n >= 1 && n <= doc.misure.length) {
+        doc.pdf.aggiungiCollegamento(pagina, r, paginaDestinazione: n - 1);
+      } else {
+        doc.pdf.aggiungiCollegamento(pagina, r, uri: v.contains('://') || v.startsWith('mailto:') ? v : (v.contains('@') ? 'mailto:$v' : 'https://$v'));
+      }
+    }, testoCambiato: false);
+  }
+
+  Future<void> _trovaSostituisci() async {
+    final trova = TextEditingController(), sost = TextEditingController();
+    var maiuscole = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, agg) => AlertDialog(
+          title: const Text('Trova e sostituisci'),
+          content: SizedBox(
+            width: 400,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: trova, autofocus: true, decoration: const InputDecoration(labelText: 'Trova')),
+              const SizedBox(height: 10),
+              TextField(controller: sost, decoration: const InputDecoration(labelText: 'Sostituisci con')),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, value: maiuscole, onChanged: (v) => agg(() => maiuscole = v ?? false), title: const Text('Maiuscole e minuscole')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sostituisci tutto')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || trova.text.isEmpty) return;
+    final cerca = trova.text, nuovo = sost.text;
+    var quante = 0;
+    await doc.modifica('Trova e sostituisci', () {
+      for (var p = 0; p < doc.misure.length; p++) {
+        final t = doc.pdf.pagine()[p];
+        final testo = EstrattoreTesto(doc.pdf).estrai(t);
+        final re = RegExp(RegExp.escape(cerca), caseSensitive: maiuscole);
+        for (final b in blocchiTesto(testo, p)) {
+          if (!b.modificabile || !re.hasMatch(b.testo)) continue;
+          final out = StringBuffer();
+          final stili = <StileCarattere>[];
+          var i = 0;
+          for (final m in re.allMatches(b.testo)) {
+            out.write(b.testo.substring(i, m.start));
+            stili.addAll(b.stili.sublist(i, m.start));
+            out.write(nuovo);
+            stili.addAll(List.filled(nuovo.length, b.stili[m.start]));
+            i = m.end;
+            quante++;
+          }
+          out.write(b.testo.substring(i));
+          stili.addAll(b.stili.sublist(i));
+          doc.pdf.sostituisciBlocco(b, testo, out.toString(), stili, incorporabili: FontApp.per);
+        }
+      }
+    });
+    if (mounted) avviso(context, quante == 0 ? 'Nessuna occorrenza' : 'Sostituite $quante occorrenze');
+  }
+
+  Future<void> _sostituisciImmagine() async {
+    final f = await FilePicker.platform.pickFiles(dialogTitle: 'Nuova immagine', type: FileType.custom, allowedExtensions: estensioniImmagini);
+    final pth = f?.files.single.path;
+    if (pth == null) return;
+    final pi = await preparaImmagine(await File(pth).readAsBytes());
+    if (pi == null) return;
+    await _modifica.operazioneElemento('Sostituisci immagine', (p, e) {
+      final im = pi.nel(doc.pdf);
+      if (im != null) doc.pdf.sostituisciImmagine(p, e, im.rif);
+    });
+  }
+
+  Future<void> _ritagliaImmagine() async {
+    final c = [for (var i = 0; i < 4; i++) TextEditingController(text: '10')];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ritaglia l\'immagine'),
+        content: SizedBox(
+          width: 320,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Parte da togliere da ogni lato (%).'),
+            for (final (i, n) in [(0, 'Sopra'), (1, 'Sotto'), (2, 'Sinistra'), (3, 'Destra')])
+              TextField(controller: c[i], keyboardType: TextInputType.number, decoration: InputDecoration(labelText: n, suffixText: '%')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ritaglia')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    double v(int i) => ((double.tryParse(c[i].text.replaceAll(',', '.')) ?? 0) / 100).clamp(0.0, 0.45);
+    await _modifica.operazioneElemento('Ritaglia immagine', (p, e) => doc.pdf.ritagliaImmagine(p, e, Rettangolo(v(2), v(1), 1 - v(3), 1 - v(0))));
+  }
+
+  Future<void> _stileTracciato() async {
+    var colore = 0xFFD9261C;
+    var spessore = _modifica.elementoScelto?.spessore ?? 1;
+    var cosa = 'tratto';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, agg) => AlertDialog(
+          title: const Text('Colore e spessore'),
+          content: SizedBox(
+            width: 340,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'tratto', label: Text('Contorno')), ButtonSegment(value: 'riempimento', label: Text('Riempimento'))],
+                selected: {cosa},
+                onSelectionChanged: (x) => agg(() => cosa = x.first),
+              ),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final c in coloriTavolozza)
+                  InkWell(
+                    onTap: () => agg(() => colore = c),
+                    child: Container(width: 26, height: 26, decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: c == colore ? Colors.black : Colors.black12, width: c == colore ? 2.5 : 1))),
+                  ),
+              ]),
+              if (cosa == 'tratto') ...[
+                const SizedBox(height: 12),
+                Text('Spessore: ${spessore.toStringAsFixed(1)} pt'),
+                Slider(value: spessore.clamp(0.25, 20), min: 0.25, max: 20, onChanged: (v) => agg(() => spessore = v)),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Applica')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await _modifica.operazioneElemento('Stile del disegno', (p, e) => doc.pdf.stileTracciato(p, e,
+        tratto: cosa == 'tratto' ? Colore.argb(colore) : null, riempimento: cosa == 'riempimento' ? Colore.argb(colore) : null, spessore: cosa == 'tratto' ? spessore : null));
   }
 
   Future<void> _apriIndirizzo(String uri) async {
@@ -397,6 +582,26 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
 
   /// Campo di testo in modifica, sopra la pagina.
   Widget? _sovrapposizione(int pagina, Matrice m, Size misura) {
+    final im = _modifica.inModifica;
+    if (_modalita == Modalita.modifica && im != null && im.pagina == pagina) {
+      final b = im.blocco;
+      Rect rect;
+      if (b != null) {
+        final r = b.riquadro;
+        final (x0, y0) = m.applica(r.x0, r.y1);
+        final (x1, y1) = m.applica(r.x1, r.y0);
+        rect = Rect.fromPoints(Offset(x0, y0), Offset(x1, y1));
+      } else {
+        final (x0, y0) = m.applica(im.ox, im.oy + 12);
+        rect = Rect.fromLTWH(x0, y0, im.larghezza * m.scalaMedia, 40);
+      }
+      return Positioned(
+        left: rect.left - 4,
+        top: math.max(0, rect.top - 52),
+        width: math.max(rect.width + 8, 420),
+        child: EditorTesto(key: ValueKey(b?.riquadro.toString() ?? 'nuovo'), gestore: _modifica, modifica: im, scala: m.scalaMedia),
+      );
+    }
     final a = _compila.attivo;
     if (_modalita != Modalita.compila || a == null || a.$2.pagina != pagina) return null;
     final (campo, w) = a;
@@ -434,6 +639,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         ButtonSegment(value: Modalita.lettura, icon: const Icon(Icons.chrome_reader_mode_outlined, size: 18), label: largo ? const Text('Leggi') : null, tooltip: 'Leggi'),
         ButtonSegment(value: Modalita.commenti, icon: const Icon(Icons.mode_comment_outlined, size: 18), label: largo ? const Text('Commenta') : null, tooltip: 'Commenta'),
         ButtonSegment(value: Modalita.compila, icon: const Icon(Icons.draw_outlined, size: 18), label: largo ? const Text('Compila e firma') : null, tooltip: 'Compila e firma'),
+        ButtonSegment(value: Modalita.modifica, icon: const Icon(Icons.edit_document, size: 18), label: largo ? const Text('Modifica') : null, tooltip: 'Modifica testo e immagini'),
         ButtonSegment(value: Modalita.pagine, icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 18), label: largo ? const Text('Pagine') : null, tooltip: 'Organizza le pagine'),
       ],
       selected: {_modalita},
@@ -531,6 +737,15 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     Widget? tavolozza;
     if (_modalita == Modalita.commenti) tavolozza = TavolozzaCommenti(gestore: _commenti);
     if (_modalita == Modalita.compila) tavolozza = TavolozzaCompila(gestore: _compila);
+    if (_modalita == Modalita.modifica) {
+      tavolozza = TavolozzaModifica(
+        gestore: _modifica,
+        suTrovaSostituisci: _trovaSostituisci,
+        suSostituisciImmagine: _sostituisciImmagine,
+        suRitaglia: _ritagliaImmagine,
+        suStileTracciato: _stileTracciato,
+      );
+    }
     final vista = VistaPagine(doc: doc, disegnatore: _disegnatore, controllo: c, suCollegamento: _apriIndirizzo, sovrapposizione: _sovrapposizione);
     Widget corpo;
     if (_modalita == Modalita.pagine) {

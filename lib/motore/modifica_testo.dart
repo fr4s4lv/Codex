@@ -370,14 +370,16 @@ class _FontScelto {
 extension ModificaTesto on PdfDocumento {
   /// Sostituisce il testo del blocco con [testo] (uno stile per carattere). Restituisce false se il blocco non è modificabile.
   bool sostituisciBlocco(BloccoTesto b, TestoPagina t, String testo, List<StileCarattere> stili,
-      {Allineamento? allineamento, FontIncorporabili? incorporabili, double? larghezza}) {
+      {Allineamento? allineamento, FontIncorporabili? incorporabili, double? larghezza, double dx = 0, double dy = 0, double? interlinea}) {
     if (!b.modificabile) return false;
     final p = pagine()[b.pagina];
     final ops = p.operazioni();
     final via = b.glifi.toSet();
     final nuove = togliGlifi(ops, t.glifi, via);
     p.impostaOperazioni(nuove);
-    if (testo.trim().isNotEmpty) scriviTesto(b.pagina, testo, stili, b.ox, b.oy, b.ux, b.uy, larghezza ?? b.larghezza, b.interlinea, allineamento ?? b.allineamento, incorporabili: incorporabili);
+    if (testo.trim().isNotEmpty) {
+      scriviTesto(b.pagina, testo, stili, b.ox + dx, b.oy + dy, b.ux, b.uy, larghezza ?? b.larghezza, interlinea ?? b.interlinea, allineamento ?? b.allineamento, incorporabili: incorporabili);
+    }
     return true;
   }
 
