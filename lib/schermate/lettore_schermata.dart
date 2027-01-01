@@ -19,6 +19,11 @@ import '../servizi/sessione.dart';
 import '../strumenti/commenti.dart';
 import '../strumenti/compila.dart';
 import '../strumenti/modifica.dart';
+import '../strumenti/prepara.dart';
+import '../strumenti/redigi.dart';
+import '../motore/moduli_creazione.dart';
+import '../widget/proprieta_campo.dart';
+import '../widget/sicurezza.dart';
 import '../motore/elementi.dart';
 import '../motore/decorazioni.dart';
 import '../motore/modifica_testo.dart';
@@ -32,9 +37,9 @@ import '../widget/pannello_laterale.dart';
 import '../widget/tavolozza.dart';
 import '../widget/vista_pagine.dart';
 
-enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti }
+enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti, firme }
 
-enum Modalita { lettura, commenti, compila, modifica, pagine }
+enum Modalita { lettura, commenti, compila, modifica, pagine, prepara, proteggi }
 
 class LettoreSchermata extends StatefulWidget {
   const LettoreSchermata({super.key, required this.doc, this.modalita = Modalita.lettura});
@@ -70,6 +75,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
   );
 
   late final GestoreModifica _modifica = GestoreModifica(doc: doc, aggiungiImmagine: _aggiungiImmagine, nuovoCollegamento: _nuovoCollegamento);
+  late final GestorePreparaModulo _prepara = GestorePreparaModulo(doc: doc, chiediGruppo: _chiediGruppo, suProprieta: (c) => proprietaCampo(context, doc, c));
+  late final GestoreRedazione _redazione = GestoreRedazione(doc: doc, suFirma: (p, r, c) => firmaConCertificato(context, doc, p, r, campo: c));
 
   DocumentoAperto get doc => widget.doc;
 
@@ -89,6 +96,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     _commenti.addListener(_aggiorna);
     _compila.addListener(_aggiorna);
     _modifica.addListener(_aggiorna);
+    _prepara.addListener(_aggiorna);
+    _redazione.addListener(_aggiorna);
     _impostaModalita(_modalita);
     if (v != null && v.pagina > 0 && v.pagina < doc.misure.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _controllo.vaiA(v.pagina));
@@ -105,6 +114,10 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     _compila.dispose();
     _modifica.removeListener(_aggiorna);
     _modifica.dispose();
+    _prepara.removeListener(_aggiorna);
+    _prepara.dispose();
+    _redazione.removeListener(_aggiorna);
+    _redazione.dispose();
     _disegnatore.dispose();
     _campoPagina.dispose();
     _fuocoPagina.dispose();
@@ -128,6 +141,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
       Modalita.commenti => _commenti,
       Modalita.compila => _compila,
       Modalita.modifica => _modifica,
+      Modalita.prepara => _prepara,
+      Modalita.proteggi => _redazione,
       _ => null,
     };
     _controllo.selezione = null;
@@ -137,6 +152,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     } else if (m != Modalita.commenti && _pannello == _Pannello.commenti) {
       _pannello = _Pannello.nessuno;
     }
+    if (m != Modalita.proteggi && _pannello == _Pannello.firme) _pannello = _Pannello.nessuno;
+    if (m == Modalita.prepara) _prepara.ricarica();
     _controllo.aggiorna();
   }
 
@@ -507,6 +524,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             }
           },
         );
+      case _Pannello.firme:
+        return PannelloFirme(doc: doc, suScelta: (p) => _controllo.vaiA(p, animato: true));
       case _Pannello.nessuno:
         return const SizedBox.shrink();
     }
@@ -567,6 +586,85 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         _chiediPagina();
       case 'autore':
         _nomeAutore();
+      case 'proteggi':
+        doc.pdf.sicurezza == null ? proteggiDocumento(context, doc) : togliProtezione(context, doc);
+      case 'firme':
+        setState(() => _impostaModalita(Modalita.proteggi));
+        _mostra(_Pannello.firme);
+      case 'id':
+        scegliIdDigitale(context, perFirmare: false);
+    }
+  }
+
+  Future<(String, String)?> _chiediGruppo(String gruppo, String valore) async {
+    final g = TextEditingController(text: gruppo), v = TextEditingController(text: valore);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pulsante di scelta'),
+        content: SizedBox(
+          width: 400,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('I pulsanti con lo stesso gruppo si escludono a vicenda: se ne può scegliere uno solo.', style: Theme.of(ctx).textTheme.bodySmall),
+            TextField(controller: g, decoration: const InputDecoration(labelText: 'Gruppo')),
+            TextField(controller: v, autofocus: true, decoration: const InputDecoration(labelText: 'Valore di questo pulsante')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    if (ok != true || g.text.trim().isEmpty || v.text.trim().isEmpty) return null;
+    return (g.text.trim(), v.text.trim());
+  }
+
+  Future<void> _appiattisci() async {
+    var moduli = true, commenti = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, agg) => AlertDialog(
+          title: const Text('Appiattisci'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Gli elementi scelti diventano parte fissa della pagina: restano visibili e stampabili, ma non si possono più modificare.'),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('Campi dei moduli'), value: moduli, onChanged: (v) => agg(() => moduli = v!)),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, title: const Text('Commenti e timbri'), value: commenti, onChanged: (v) => agg(() => commenti = v!)),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+            FilledButton(onPressed: moduli || commenti ? () => Navigator.pop(ctx, true) : null, child: const Text('Appiattisci')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await doc.modifica('Appiattisci', () => doc.pdf.appiattisciModulo(moduli: moduli, commenti: commenti));
+    _prepara.ricarica();
+    if (mounted) avviso(context, 'Fatto');
+  }
+
+  Future<void> _applicaRedazioni() async {
+    final n = _redazione.segni().length;
+    if (!await conferma(context, 'Applicare le redazioni?', n == 1 ? 'Il contenuto sotto il segno sarà eliminato per sempre dal documento (testo, immagini e disegni).' : 'Il contenuto sotto i $n segni sarà eliminato per sempre dal documento (testo, immagini e disegni).',
+        conferma: 'Applica', pericoloso: true)) {
+      return;
+    }
+    if (!mounted) return;
+    try {
+      final fatte = await conAttesa(context, 'Redazione in corso…', () => applicaRedazioniApp(doc, (d) => rgbaDa(d, latoMassimo: 1 << 20)));
+      doc.salvaPerIntero = true;
+      if (!mounted) return;
+      final pulire = await conferma(context, 'Redazione applicata', fatte == 1 ? 'Applicata 1 redazione. Togliere anche i dati nascosti (metadati, testo invisibile, allegati)?' : 'Applicate $fatte redazioni. Togliere anche i dati nascosti (metadati, testo invisibile, allegati)?',
+          conferma: 'Sì, controlla');
+      if (pulire && mounted) await pulisciDocumento(context, doc);
+      if (mounted) avviso(context, 'Salvare il documento: Codex lo riscrive per intero, così il contenuto tolto non resta nel file');
+    } catch (e) {
+      if (mounted) avviso(context, 'Redazione non riuscita: $e');
     }
   }
 
@@ -632,15 +730,18 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     final tema = Theme.of(context);
     final c = _controllo;
     final zoomTesto = '${(c.zoom * 100).round()}%';
+    final etichette = MediaQuery.sizeOf(context).width >= 1060;
     final schedeModalita = SegmentedButton<Modalita>(
       showSelectedIcon: false,
       style: const ButtonStyle(visualDensity: VisualDensity.compact),
       segments: [
-        ButtonSegment(value: Modalita.lettura, icon: const Icon(Icons.chrome_reader_mode_outlined, size: 18), label: largo ? const Text('Leggi') : null, tooltip: 'Leggi'),
-        ButtonSegment(value: Modalita.commenti, icon: const Icon(Icons.mode_comment_outlined, size: 18), label: largo ? const Text('Commenta') : null, tooltip: 'Commenta'),
-        ButtonSegment(value: Modalita.compila, icon: const Icon(Icons.draw_outlined, size: 18), label: largo ? const Text('Compila e firma') : null, tooltip: 'Compila e firma'),
-        ButtonSegment(value: Modalita.modifica, icon: const Icon(Icons.edit_document, size: 18), label: largo ? const Text('Modifica') : null, tooltip: 'Modifica testo e immagini'),
-        ButtonSegment(value: Modalita.pagine, icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 18), label: largo ? const Text('Pagine') : null, tooltip: 'Organizza le pagine'),
+        ButtonSegment(value: Modalita.lettura, icon: const Icon(Icons.chrome_reader_mode_outlined, size: 18), label: etichette ? const Text('Leggi') : null, tooltip: 'Leggi'),
+        ButtonSegment(value: Modalita.commenti, icon: const Icon(Icons.mode_comment_outlined, size: 18), label: etichette ? const Text('Commenta') : null, tooltip: 'Commenta'),
+        ButtonSegment(value: Modalita.compila, icon: const Icon(Icons.draw_outlined, size: 18), label: etichette ? const Text('Compila e firma') : null, tooltip: 'Compila e firma'),
+        ButtonSegment(value: Modalita.modifica, icon: const Icon(Icons.edit_document, size: 18), label: etichette ? const Text('Modifica') : null, tooltip: 'Modifica testo e immagini'),
+        ButtonSegment(value: Modalita.pagine, icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 18), label: etichette ? const Text('Pagine') : null, tooltip: 'Organizza le pagine'),
+        ButtonSegment(value: Modalita.prepara, icon: const Icon(Icons.dynamic_form_outlined, size: 18), label: etichette ? const Text('Prepara modulo') : null, tooltip: 'Prepara il modulo: crea e sistema i campi'),
+        ButtonSegment(value: Modalita.proteggi, icon: const Icon(Icons.shield_outlined, size: 18), label: etichette ? const Text('Proteggi') : null, tooltip: 'Redigi, firma con certificato, proteggi'),
       ],
       selected: {_modalita},
       onSelectionChanged: (s) => setState(() => _impostaModalita(s.first)),
@@ -725,6 +826,10 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             const PopupMenuDivider(),
             _voce('proprieta', Icons.info_outline, 'Proprietà del documento…'),
             _voce('autore', Icons.person_outline, 'Nome dell\'autore dei commenti…'),
+            const PopupMenuDivider(),
+            _voce('proteggi', doc.pdf.sicurezza == null ? Icons.lock_outline : Icons.lock_open_outlined, doc.pdf.sicurezza == null ? 'Proteggi con password…' : 'Togli la protezione'),
+            _voce('firme', Icons.fact_check_outlined, 'Firme digitali'),
+            _voce('id', Icons.badge_outlined, 'ID digitali…'),
           ],
         ),
         const SizedBox(width: 4),
@@ -744,6 +849,42 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         suSostituisciImmagine: _sostituisciImmagine,
         suRitaglia: _ritagliaImmagine,
         suStileTracciato: _stileTracciato,
+      );
+    }
+    if (_modalita == Modalita.prepara) {
+      tavolozza = TavolozzaPrepara(
+        gestore: _prepara,
+        suProprieta: () {
+          final s = _prepara.selezionato;
+          if (s != null) proprietaCampo(context, doc, s.$1);
+        },
+        suRiconosci: () async {
+          final n = await _prepara.riconosci();
+          if (mounted) avviso(context, n == 0 ? 'Nessun campo riconosciuto' : (n == 1 ? 'Aggiunto 1 campo' : 'Aggiunti $n campi'));
+        },
+        suCalcola: () async {
+          final cambiati = await doc.modifica('Ricalcola', () => doc.pdf.ricalcola(), testoCambiato: false);
+          if (mounted) avviso(context, cambiati.isEmpty ? 'Nessun valore da aggiornare' : 'Aggiornati: ${cambiati.join(', ')}');
+        },
+        suAppiattisci: _appiattisci,
+      );
+    }
+    if (_modalita == Modalita.proteggi) {
+      tavolozza = TavolozzaProteggi(
+        gestore: _redazione,
+        segni: _redazione.segni().length,
+        protetto: doc.pdf.sicurezza != null,
+        suCercaRedigi: () async {
+          final n = await cercaERedigi(context, doc);
+          if (n != null && mounted) avviso(context, n == 0 ? 'Nessuna occorrenza trovata' : (n == 1 ? 'Segnata 1 occorrenza' : 'Segnate $n occorrenze'));
+        },
+        suApplica: _applicaRedazioni,
+        suFirme: () => _mostra(_Pannello.firme),
+        suIdDigitali: () => scegliIdDigitale(context, perFirmare: false),
+        suProteggi: () => proteggiDocumento(context, doc),
+        suTogliProtezione: () => togliProtezione(context, doc),
+        suPulisci: () => pulisciDocumento(context, doc),
+        suAppiattisci: _appiattisci,
       );
     }
     final vista = VistaPagine(doc: doc, disegnatore: _disegnatore, controllo: c, suCollegamento: _apriIndirizzo, sovrapposizione: _sovrapposizione);

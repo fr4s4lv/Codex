@@ -4,6 +4,9 @@ import '../strumenti/commenti.dart';
 import '../motore/elementi.dart';
 import '../strumenti/compila.dart';
 import '../strumenti/modifica.dart';
+import '../strumenti/prepara.dart';
+import '../strumenti/redigi.dart';
+import '../motore/moduli_creazione.dart' show NuovoCampo;
 
 const coloriTavolozza = [
   0xFFFFE03A, 0xFFFFB13B, 0xFFFF7A7A, 0xFFFF6FD0, 0xFFB38BFF, 0xFF7FD3FF, 0xFF7CE08A, 0xFFBDBDBD, //
@@ -351,6 +354,125 @@ class TavolozzaModifica extends StatelessWidget {
                 StrumentoModifica.aggiungiImmagine => 'Toccare o trascinare un riquadro per l\'immagine.',
                 StrumentoModifica.collegamento => 'Trascinare il riquadro del collegamento.',
               }, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Azione extends StatelessWidget {
+  const _Azione(this.icona, this.testo, this.suPremi, {this.attiva = true});
+  final IconData icona;
+  final String testo;
+  final VoidCallback? suPremi;
+  final bool attiva;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(onPressed: attiva ? suPremi : null, icon: Icon(icona, size: 19), label: Text(testo));
+}
+
+Widget _bottoneStrumento(BuildContext context, {required bool scelto, required IconData icona, required String tooltip, required VoidCallback suPremi}) => IconButton(
+      tooltip: tooltip,
+      isSelected: scelto,
+      style: IconButton.styleFrom(backgroundColor: scelto ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14) : null),
+      icon: Icon(icona, size: 21),
+      onPressed: suPremi,
+    );
+
+class TavolozzaPrepara extends StatelessWidget {
+  const TavolozzaPrepara({
+    super.key,
+    required this.gestore,
+    required this.suProprieta,
+    required this.suRiconosci,
+    required this.suAppiattisci,
+    required this.suCalcola,
+  });
+  final GestorePreparaModulo gestore;
+  final VoidCallback suProprieta, suRiconosci, suAppiattisci, suCalcola;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: gestore,
+      builder: (context, _) {
+        final sel = gestore.selezionato != null;
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              _bottoneStrumento(context, scelto: gestore.strumento == null, icona: Icons.near_me_outlined, tooltip: 'Seleziona e sposta i campi', suPremi: () => gestore.scegli(null)),
+              _separatore(),
+              for (final t in NuovoCampo.values)
+                _bottoneStrumento(context, scelto: gestore.strumento == t, icona: iconeNuoviCampi[t]!, tooltip: nomiNuoviCampi[t]!, suPremi: () => gestore.scegli(t)),
+              _separatore(),
+              _Azione(Icons.tune, 'Proprietà', suProprieta, attiva: sel),
+              _Azione(Icons.copy_all_outlined, 'Duplica', gestore.duplicaSelezionato, attiva: sel),
+              _Azione(Icons.delete_outline, 'Elimina', gestore.eliminaSelezionato, attiva: sel),
+              _separatore(),
+              _Azione(Icons.auto_fix_high, 'Riconosci i campi', suRiconosci),
+              _Azione(Icons.calculate_outlined, 'Ricalcola', suCalcola),
+              _Azione(Icons.layers_clear_outlined, 'Appiattisci…', suAppiattisci),
+              const SizedBox(width: 8),
+              Text('${gestore.campi.length} campi', style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class TavolozzaProteggi extends StatelessWidget {
+  const TavolozzaProteggi({
+    super.key,
+    required this.gestore,
+    required this.segni,
+    required this.protetto,
+    required this.suCercaRedigi,
+    required this.suApplica,
+    required this.suFirme,
+    required this.suIdDigitali,
+    required this.suProteggi,
+    required this.suTogliProtezione,
+    required this.suPulisci,
+    required this.suAppiattisci,
+  });
+  final GestoreRedazione gestore;
+  final int segni;
+  final bool protetto;
+  final VoidCallback suCercaRedigi, suApplica, suFirme, suIdDigitali, suProteggi, suTogliProtezione, suPulisci, suAppiattisci;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: gestore,
+      builder: (context, _) {
+        final s = gestore.strumento;
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              _bottoneStrumento(context, scelto: s == StrumentoRedazione.testo, icona: Icons.format_strikethrough, tooltip: 'Segna il testo da redigere', suPremi: () => gestore.scegli(StrumentoRedazione.testo)),
+              _bottoneStrumento(context, scelto: s == StrumentoRedazione.area, icona: Icons.crop_square, tooltip: 'Segna un\'area da redigere', suPremi: () => gestore.scegli(StrumentoRedazione.area)),
+              _bottoneStrumento(context, scelto: s == StrumentoRedazione.seleziona, icona: Icons.near_me_outlined, tooltip: 'Seleziona i segni', suPremi: () => gestore.scegli(StrumentoRedazione.seleziona)),
+              if (gestore.selezionata != null) _Azione(Icons.delete_outline, 'Togli il segno', gestore.eliminaSelezionata),
+              _Azione(Icons.manage_search, 'Cerca e redigi…', suCercaRedigi),
+              FilledButton.tonalIcon(onPressed: segni > 0 ? suApplica : null, icon: const Icon(Icons.gavel, size: 18), label: Text(segni > 0 ? 'Applica ($segni)' : 'Applica')),
+              _separatore(),
+              _bottoneStrumento(context, scelto: s == StrumentoRedazione.firma, icona: Icons.verified_outlined, tooltip: 'Firma con certificato: disegnare il riquadro o toccare un campo firma', suPremi: () => gestore.scegli(StrumentoRedazione.firma)),
+              _Azione(Icons.fact_check_outlined, 'Firme', suFirme),
+              _Azione(Icons.badge_outlined, 'ID digitali…', suIdDigitali),
+              _separatore(),
+              if (protetto) _Azione(Icons.lock_open_outlined, 'Togli la protezione', suTogliProtezione) else _Azione(Icons.lock_outline, 'Proteggi con password…', suProteggi),
+              _Azione(Icons.cleaning_services_outlined, 'Togli i dati nascosti…', suPulisci),
+              _Azione(Icons.layers_clear_outlined, 'Appiattisci…', suAppiattisci),
             ]),
           ),
         );

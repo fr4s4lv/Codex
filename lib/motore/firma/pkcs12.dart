@@ -333,6 +333,7 @@ Map<String, dynamic> esportaId(IdDigitale id, String password) {
     'iv': base64Encode(iv),
     'chiave': base64Encode(Aes(k).cifraCbc(chiaro, iv)),
     'nome': id.certificato.nomeSoggetto,
+    if (id.catena.isNotEmpty) 'catena': [for (final c in id.catena) base64Encode(c.der)],
   };
 }
 
@@ -346,5 +347,6 @@ IdDigitale importaId(Map<String, dynamic> j, String password) {
     throw PasswordP12Errata();
   }
   BigInt b(String x) => BigInt.parse(v[x] as String, radix: 16);
-  return IdDigitale(ChiaveRsa(b('n'), b('e'), b('d')), Certificato(base64Decode(j['certificato'] as String)));
+  return IdDigitale(ChiaveRsa(b('n'), b('e'), b('d')), Certificato(base64Decode(j['certificato'] as String)),
+      [for (final c in (j['catena'] as List? ?? const [])) Certificato(base64Decode(c as String))]);
 }

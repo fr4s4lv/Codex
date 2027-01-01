@@ -146,8 +146,13 @@ class DocumentoAperto extends ChangeNotifier {
 
   /// Salva sul file. Il documento resta aperto con le sue modifiche (e si possono ancora annullare):
   /// il salvataggio incrementale riscrive ogni volta il file originale con tutte le modifiche in coda.
+  /// Dopo una redazione o la pulizia dei dati nascosti il file va riscritto per intero:
+  /// un salvataggio incrementale lascerebbe nel file le versioni precedenti.
+  bool salvaPerIntero = false;
+
   Future<void> salva({String? come, bool completo = false}) async {
-    final dati = completo ? pdf.salvaCompleto() : pdf.salvaIncrementale();
+    final intero = completo || salvaPerIntero;
+    final dati = intero ? pdf.salvaCompleto() : pdf.salvaIncrementale();
     final dest = come ?? percorso;
     final tmp = File('$dest.codex-tmp');
     await tmp.writeAsBytes(dati, flush: true);
@@ -156,12 +161,40 @@ class DocumentoAperto extends ChangeNotifier {
     _salvataA = _annulla.length;
     _daSalvare = false;
     modificato = false;
+    if (intero) {
+      // il motore riparte dal file riscritto, così i salvataggi successivi non riportano il contenuto tolto
+      pdf = PdfDocumento.apri(dati, password: password);
+      _annulla.clear();
+      _ripeti.clear();
+      _salvataA = 0;
+      salvaPerIntero = false;
+      await aggiornaDopoModifica();
+    }
     Biblioteca.istanza.registra(dest, titolo: titolo, pagine: pagine.length);
     try {
       await File(Biblioteca.istanza.miniatura(dest)).delete();
       Biblioteca.istanza.miniaturaCambiata();
     } catch (_) {}
     notifyListeners();
+  }
+
+  /// Sostituisce tutto il documento con [dati] (dopo una firma digitale o un cambio di protezione):
+  /// il motore riparte da questi byte, che vanno salvati così come sono. Annulla e ripeti ripartono da zero.
+  /// Riscrive il documento per intero in memoria (prima di una firma, dopo una redazione).
+  Future<void> riscriviPerIntero() async {
+    await sostituisci(pdf.salvaCompleto(), password: password);
+    salvaPerIntero = false;
+  }
+
+  Future<void> sostituisci(Uint8List dati, {String password = ''}) async {
+    final nuovoPdf = PdfDocumento.apri(dati, password: password);
+    pdf = nuovoPdf;
+    this.password = password;
+    _annulla.clear();
+    _ripeti.clear();
+    _salvataA = 0;
+    _daSalvare = true;
+    await aggiornaDopoModifica();
   }
 
   /// Byte attuali del documento (per condividere o esportare senza salvare sul file).
