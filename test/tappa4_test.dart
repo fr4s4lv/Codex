@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:codex/motore.dart';
-import 'package:codex/motore/annotazioni.dart' show Colore;
+import 'package:codex/motore/annotazioni.dart';
 import 'package:codex/motore/firma/asn1.dart';
 import 'package:codex/motore/firma/cifrari.dart';
 import 'package:codex/motore/firma/firma_pdf.dart';
@@ -55,7 +55,7 @@ void main() {
     r2.impostaTesto(c2[1], '4,5');
     r2.ricalcola();
     expect(r2.campi()[2].valore, '7,5');
-    r2.appiattisci();
+    r2.appiattisciModulo();
     final r3 = _riapri(r2);
     expect(r3.campi(), isEmpty);
     expect(EstrattoreTesto(r3).estrai(r3.pagine()[0]).testo.contains('7,5'), true);

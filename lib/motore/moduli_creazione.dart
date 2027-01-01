@@ -408,7 +408,7 @@ extension CreazioneModuli on PdfDocumento {
   // Appiattimento
 
   /// Trasforma i campi (e, se richiesto, i commenti) in contenuto normale della pagina.
-  void appiattisci({bool moduli = true, bool commenti = false}) {
+  void appiattisciModulo({bool moduli = true, bool commenti = false}) {
     final pg = pagine();
     for (final p in pg) {
       final annots = array(p.diz['Annots']);
