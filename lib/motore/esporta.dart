@@ -15,6 +15,7 @@ import 'impaginatore.dart';
 import 'modifica_testo.dart';
 import 'oggetti.dart';
 import 'pagine.dart';
+import 'struttura.dart';
 import 'testo.dart';
 
 // -----------------------------------------------------------------------------

@@ -60,9 +60,9 @@ Future<T?> conAvanzamento<T>(BuildContext context, String titolo, Future<T> Func
         content: SizedBox(
           width: 380,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ValueListenableBuilder<double>(valueListenable: a.fatto, builder: (_, v, _) => LinearProgressIndicator(value: v <= 0 ? null : v)),
+            ValueListenableBuilder<double>(valueListenable: a.fatto, builder: (_, v, __) => LinearProgressIndicator(value: v <= 0 ? null : v)),
             const SizedBox(height: 12),
-            ValueListenableBuilder<String>(valueListenable: a.testo, builder: (_, v, _) => Text(v)),
+            ValueListenableBuilder<String>(valueListenable: a.testo, builder: (_, v, __) => Text(v)),
           ]),
         ),
         actions: [TextButton(onPressed: () => a.annullato = true, child: const Text('Annulla'))],

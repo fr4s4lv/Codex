@@ -9,6 +9,7 @@ import 'elementi.dart';
 import 'filtri.dart';
 import 'jpeg.dart';
 import 'oggetti.dart';
+import 'pagine.dart';
 
 typedef DecodificaJpeg = Future<(int, int, Uint8List)?> Function(Uint8List jpeg);
 

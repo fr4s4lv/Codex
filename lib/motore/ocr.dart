@@ -8,6 +8,7 @@ import 'documento.dart';
 import 'font/testo_standard.dart';
 import 'font/truetype.dart';
 import 'oggetti.dart';
+import 'pagine.dart';
 import 'scrittore.dart';
 import 'testo.dart';
 
