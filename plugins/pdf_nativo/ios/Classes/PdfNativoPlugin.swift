@@ -6,6 +6,7 @@ import FlutterMacOS
 import AppKit
 #endif
 import PDFKit
+import Vision
 #if os(iOS)
 import VisionKit
 #endif
@@ -83,6 +84,15 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
       stampa(dati.data, nome: a["nome"] as? String ?? "Documento", result: result)
     case "appunti":
       result(immagineAppunti())
+    case "ocr":
+      guard let dati = a["immagine"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "argomenti", message: "immagine mancante", details: nil)); return
+      }
+      let lingue = a["lingue"] as? [String] ?? ["it-IT", "en-US"]
+      coda.async {
+        let r = self.riconosci(dati.data, lingue)
+        DispatchQueue.main.async { result(r) }
+      }
     case "scansione":
       #if os(iOS)
       scansione(result: result)
@@ -92,6 +102,59 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  // MARK: riconoscimento del testo (Vision, sul dispositivo)
+
+  private func riconosci(_ dati: Data, _ lingue: [String]) -> Any {
+    guard #available(iOS 13.0, macOS 10.15, *) else {
+      return FlutterError(code: "ocr", message: "Il riconoscimento del testo richiede iOS 13 o macOS 10.15", details: nil)
+    }
+    #if os(iOS)
+    guard let immagine = UIImage(data: dati)?.cgImage else {
+      return FlutterError(code: "ocr", message: "immagine non leggibile", details: nil)
+    }
+    #else
+    guard let rep = NSBitmapImageRep(data: dati), let immagine = rep.cgImage else {
+      return FlutterError(code: "ocr", message: "immagine non leggibile", details: nil)
+    }
+    #endif
+    let richiesta = VNRecognizeTextRequest()
+    richiesta.recognitionLevel = .accurate
+    richiesta.usesLanguageCorrection = true
+    var supportate: [String] = []
+    if #available(iOS 15.0, macOS 12.0, *) {
+      supportate = (try? richiesta.supportedRecognitionLanguages()) ?? []
+    } else if #available(iOS 14.0, macOS 11.0, *) {
+      richiesta.revision = VNRecognizeTextRequestRevision2
+      supportate = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(for: .accurate, revision: VNRecognizeTextRequestRevision2)) ?? []
+    }
+    let scelte = lingue.filter { supportate.contains($0) }
+    if !scelte.isEmpty { richiesta.recognitionLanguages = scelte }
+    let gestore = VNImageRequestHandler(cgImage: immagine, options: [:])
+    do {
+      try gestore.perform([richiesta])
+    } catch {
+      return FlutterError(code: "ocr", message: error.localizedDescription, details: nil)
+    }
+    var parole: [[Any]] = []
+    for osservazione in (richiesta.results as? [VNRecognizedTextObservation]) ?? [] {
+      guard let candidato = osservazione.topCandidates(1).first else { continue }
+      let s = candidato.string
+      var i = s.startIndex
+      while i < s.endIndex {
+        while i < s.endIndex && s[i].isWhitespace { i = s.index(after: i) }
+        if i >= s.endIndex { break }
+        var j = i
+        while j < s.endIndex && !s[j].isWhitespace { j = s.index(after: j) }
+        if let box = try? candidato.boundingBox(for: i..<j) {
+          let b = box.boundingBox  // normalizzato, origine in basso a sinistra
+          parole.append([String(s[i..<j]), Double(b.minX), Double(1 - b.maxY), Double(b.maxX), Double(1 - b.minY)])
+        }
+        i = j
+      }
+    }
+    return parole
   }
 
   // MARK: stampa

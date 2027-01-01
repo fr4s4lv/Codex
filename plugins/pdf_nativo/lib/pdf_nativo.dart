@@ -93,6 +93,23 @@ class DocumentoNativo {
     }
   }
 
+  /// Riconoscimento del testo di un'immagine (PNG o JPEG) con il sistema, sul dispositivo:
+  /// parole con il riquadro in frazioni dell'immagine (origine in alto a sinistra).
+  static Future<List<(String, double, double, double, double)>> riconosciTesto(Uint8List immagine, {List<String> lingue = const ['it-IT', 'en-US']}) async {
+    try {
+      final r = await _c.invokeListMethod<dynamic>('ocr', {'immagine': immagine, 'lingue': lingue});
+      double n(Object? v) => (v as num).toDouble();
+      return [
+        for (final p in r ?? const [])
+          if (p is List && p.length >= 5) (p[0] as String, n(p[1]), n(p[2]), n(p[3]), n(p[4])),
+      ];
+    } on PlatformException catch (e) {
+      throw ErrorePdfNativo(e.code, e.message ?? e.code);
+    } on MissingPluginException {
+      throw ErrorePdfNativo('ocr', 'Riconoscimento del testo non disponibile su questo sistema');
+    }
+  }
+
   Future<void> chiudi() async {
     if (_chiuso) return;
     _chiuso = true;

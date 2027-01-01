@@ -14,6 +14,9 @@
 
 #include <winrt/Windows.Data.Pdf.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Globalization.h>
+#include <winrt/Windows.Media.Ocr.h>
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.UI.h>
@@ -41,6 +44,8 @@ using Risultato = std::unique_ptr<flutter::MethodResult<EncodableValue>>;
 
 namespace wdp = winrt::Windows::Data::Pdf;
 namespace wss = winrt::Windows::Storage::Streams;
+namespace wgi = winrt::Windows::Graphics::Imaging;
+namespace wmo = winrt::Windows::Media::Ocr;
 
 constexpr UINT kMessaggio = WM_APP + 0x3A1;
 
@@ -181,6 +186,75 @@ class PdfNativoPlugin : public flutter::Plugin {
         } catch (...) {
           if (chiuso->load()) return;
           Rimanda([r]() { r->Error("apertura", "PDF non leggibile"); });
+        }
+      });
+      return;
+    }
+    if (metodo == "ocr") {
+      auto v = Valore(a, "immagine");
+      const auto* dati = v ? std::get_if<std::vector<uint8_t>>(v) : nullptr;
+      if (!dati) {
+        result->Error("argomenti", "immagine mancante");
+        return;
+      }
+      std::vector<std::string> lingue;
+      if (auto l = Valore(a, "lingue")) {
+        if (auto ll = std::get_if<EncodableList>(l)) {
+          for (const auto& x : *ll) {
+            if (auto s = std::get_if<std::string>(&x)) lingue.push_back(*s);
+          }
+        }
+      }
+      auto copia = std::make_shared<std::vector<uint8_t>>(*dati);
+      auto r = std::shared_ptr<flutter::MethodResult<EncodableValue>>(std::move(result));
+      Lavora([this, copia, lingue, r, chiuso = chiuso_]() {
+        try {
+          wss::InMemoryRandomAccessStream flusso;
+          wss::DataWriter scrivi(flusso);
+          scrivi.WriteBytes(winrt::array_view<const uint8_t>(copia->data(), copia->data() + copia->size()));
+          scrivi.StoreAsync().get();
+          scrivi.FlushAsync().get();
+          scrivi.DetachStream();
+          flusso.Seek(0);
+          auto decodifica = wgi::BitmapDecoder::CreateAsync(flusso).get();
+          auto immagine = decodifica.GetSoftwareBitmapAsync(wgi::BitmapPixelFormat::Bgra8, wgi::BitmapAlphaMode::Premultiplied).get();
+          wmo::OcrEngine motore{nullptr};
+          for (const auto& l : lingue) {
+            try {
+              winrt::Windows::Globalization::Language lingua(winrt::to_hstring(l));
+              if (wmo::OcrEngine::IsLanguageSupported(lingua)) {
+                motore = wmo::OcrEngine::TryCreateFromLanguage(lingua);
+                if (motore) break;
+              }
+            } catch (...) {
+            }
+          }
+          if (!motore) motore = wmo::OcrEngine::TryCreateFromUserProfileLanguages();
+          if (!motore) {
+            if (chiuso->load()) return;
+            Rimanda([r]() { r->Error("lingua", "In Windows non è installata nessuna lingua per il riconoscimento del testo (Impostazioni > Ora e lingua)."); });
+            return;
+          }
+          auto esito = motore.RecognizeAsync(immagine).get();
+          const double w = immagine.PixelWidth(), h = immagine.PixelHeight();
+          auto parole = std::make_shared<EncodableList>();
+          for (const auto& riga : esito.Lines()) {
+            for (const auto& p : riga.Words()) {
+              const auto b = p.BoundingRect();
+              parole->push_back(EncodableValue(EncodableList{
+                  EncodableValue(winrt::to_string(p.Text())), EncodableValue(b.X / w), EncodableValue(b.Y / h),
+                  EncodableValue((b.X + b.Width) / w), EncodableValue((b.Y + b.Height) / h)}));
+            }
+          }
+          if (chiuso->load()) return;
+          Rimanda([r, parole]() { r->Success(EncodableValue(*parole)); });
+        } catch (const winrt::hresult_error& e) {
+          if (chiuso->load()) return;
+          const std::string m = Messaggio(e);
+          Rimanda([r, m]() { r->Error("ocr", m); });
+        } catch (...) {
+          if (chiuso->load()) return;
+          Rimanda([r]() { r->Error("ocr", "riconoscimento non riuscito"); });
         }
       });
       return;

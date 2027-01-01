@@ -5,6 +5,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
@@ -28,11 +30,19 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
@@ -79,6 +89,34 @@ public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallH
   @Override
   public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
     switch (call.method) {
+      case "ocr": {
+        byte[] immagine = call.argument("immagine");
+        if (immagine == null) { result.error("argomenti", "immagine mancante", null); return; }
+        final Bitmap bmp = BitmapFactory.decodeByteArray(immagine, 0, immagine.length);
+        if (bmp == null) { result.error("ocr", "immagine non leggibile", null); return; }
+        final double w = bmp.getWidth(), h = bmp.getHeight();
+        final TextRecognizer riconosci = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        riconosci.process(InputImage.fromBitmap(bmp, 0))
+            .addOnSuccessListener(testo -> {
+              List<Object> parole = new ArrayList<>();
+              for (Text.TextBlock b : testo.getTextBlocks()) {
+                for (Text.Line l : b.getLines()) {
+                  for (Text.Element e : l.getElements()) {
+                    Rect q = e.getBoundingBox();
+                    if (q == null) continue;
+                    parole.add(Arrays.asList(e.getText(), q.left / w, q.top / h, q.right / w, q.bottom / h));
+                  }
+                }
+              }
+              riconosci.close();
+              result.success(parole);
+            })
+            .addOnFailureListener(ex -> {
+              riconosci.close();
+              result.error("ocr", ex.getMessage(), null);
+            });
+        return;
+      }
       case "apri": {
         final byte[] dati = call.argument("dati");
         lavoro.execute(() -> {

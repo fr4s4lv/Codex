@@ -24,6 +24,8 @@ import '../strumenti/redigi.dart';
 import '../motore/moduli_creazione.dart';
 import '../widget/proprieta_campo.dart';
 import '../widget/sicurezza.dart';
+import '../widget/strumenti_documento.dart';
+import 'confronta_schermata.dart';
 import '../motore/elementi.dart';
 import '../motore/decorazioni.dart';
 import '../motore/modifica_testo.dart';
@@ -593,6 +595,14 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         _mostra(_Pannello.firme);
       case 'id':
         scegliIdDigitale(context, perFirmare: false);
+      case 'ocr':
+        riconosciTesto(context, doc, paginaCorrente: c.paginaCorrente);
+      case 'esporta':
+        esportaDocumento(context, doc);
+      case 'confronta':
+        confrontaCon(context, doc);
+      case 'riduci':
+        riduciDimensioni(context, doc);
     }
   }
 
@@ -808,6 +818,11 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
             _voce('copia', Icons.save_as_outlined, 'Salva con nome…'),
             _voce('stampa', Icons.print_outlined, 'Stampa…', tasti: 'Ctrl+P'),
             _voce('condividi', Icons.ios_share, 'Condividi…'),
+            _voce('esporta', Icons.output, 'Esporta in Word, Excel, immagini…'),
+            const PopupMenuDivider(),
+            _voce('ocr', Icons.document_scanner_outlined, 'Riconosci il testo (OCR)…'),
+            _voce('confronta', Icons.compare_outlined, 'Confronta con un altro documento…'),
+            _voce('riduci', Icons.compress, 'Riduci le dimensioni del file…'),
             const PopupMenuDivider(),
             _voce('larghezza', Icons.swap_horiz, 'Adatta alla larghezza', scelta: c.adattamento == Adattamento.larghezza),
             _voce('pagina', Icons.fit_screen_outlined, 'Pagina intera', scelta: c.adattamento == Adattamento.pagina),
