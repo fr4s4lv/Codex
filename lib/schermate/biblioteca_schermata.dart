@@ -10,6 +10,7 @@ import 'package:pdf_nativo/pdf_nativo.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../widget/impostazioni_dialogo.dart';
+import '../widget/pagina_web.dart';
 import 'flussi_schermata.dart';
 import '../motore.dart';
 import '../servizi/biblioteca.dart';
@@ -30,6 +31,12 @@ class BibliotecaSchermata extends StatefulWidget {
 /// Apre uno o più file (dal selettore, dal trascinamento o dal sistema).
 Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
   for (final origine in percorsi) {
+    // pagina web condivisa da un browser («Crea PDF con Codex»)
+    if (origine.startsWith(RegExp(r'https?://'))) {
+      await creaDaPaginaWeb(context, url: origine);
+      if (!context.mounted) return;
+      continue;
+    }
     final est = p.extension(origine).toLowerCase().replaceFirst('.', '');
     if (est != 'pdf') {
       if (!estensioniConvertibili.contains(est)) {

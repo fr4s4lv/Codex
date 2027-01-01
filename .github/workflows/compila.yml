@@ -71,6 +71,8 @@ jobs:
           python3 tools/finestra/applica.py macos
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Codex" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Codex" ios/Runner/Info.plist
           python3 tools/tipi_documento.py ios/Runner/Info.plist macos/Runner/Info.plist
+          ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj --no-document
+          ruby tools/ios_condividi/aggiungi.rb
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Codex usa la fotocamera per scansionare i documenti.'" ios/Runner/Info.plist || true
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Codex legge le foto scelte per creare PDF.'" ios/Runner/Info.plist || true
           sed -i '' 's/PRODUCT_NAME = codex;/PRODUCT_NAME = Codex;/' macos/Runner/Configs/AppInfo.xcconfig

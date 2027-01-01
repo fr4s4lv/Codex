@@ -49,7 +49,13 @@ public class ApriFilePlugin: NSObject, FlutterPlugin {
   }
 
   private func ricevi(_ urls: [URL]) -> Bool {
-    let percorsi = urls.compactMap { copia($0) }
+    let percorsi = urls.compactMap { u -> String? in
+      // dall'estensione «Crea PDF con Codex» (Condividi di Safari e degli altri browser)
+      if u.scheme == "codex" {
+        return URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value
+      }
+      return copia(u)
+    }
     if percorsi.isEmpty { return false }
     if pronto, let c = canale {
       c.invokeMethod("file", arguments: percorsi)

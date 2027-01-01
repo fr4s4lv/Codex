@@ -111,6 +111,20 @@ public class ApriFilePlugin implements FlutterPlugin, MethodChannel.MethodCallHa
         } else if (Intent.ACTION_SEND.equals(azione)) {
             Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
             if (u != null) uri.add(u);
+            // pagina web condivisa da un browser: arriva l'indirizzo come testo
+            String testo = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (u == null && testo != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(testo);
+                if (m.find()) {
+                    final String indirizzo = m.group();
+                    principale.post(() -> {
+                        List<String> l = new ArrayList<>();
+                        l.add(indirizzo);
+                        if (pronto) canale.invokeMethod("file", l); else inAttesa.add(indirizzo);
+                    });
+                    return true;
+                }
+            }
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(azione)) {
             List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             if (l != null) uri.addAll(l);

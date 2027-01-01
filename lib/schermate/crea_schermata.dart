@@ -16,6 +16,7 @@ import '../servizi/immagini_app.dart';
 import '../servizi/sessione.dart';
 import '../tema.dart';
 import '../widget/dialoghi.dart';
+import '../widget/pagina_web.dart';
 import 'lettore_schermata.dart';
 
 /// Crea PDF: pagina vuota, immagini, scansione, documenti di testo e Word, appunti, unione di file diversi.
@@ -345,6 +346,7 @@ class _CreaSchermataState extends State<CreaSchermata> {
               _scheda(Icons.description_outlined, 'Da documenti', 'Word (.docx), RTF, HTML, Markdown, testo, CSV; più file insieme diventano un solo PDF.', _daFile),
               _scheda(Icons.merge_type, 'Unisci file', 'PDF, immagini e documenti di tipo diverso, nell\'ordine scelto.', _daFile),
               _scheda(Icons.content_paste, 'Dagli appunti', 'Il testo o l\'immagine copiati.', _appunti),
+              _scheda(Icons.language, 'Da pagina web', 'Un indirizzo Internet, con grafica e impaginazione come nel browser: fogli A4 o pagina continua.', () => creaDaPaginaWeb(context, sostituisci: true)),
             ]),
           ]),
           if (_lavoro)

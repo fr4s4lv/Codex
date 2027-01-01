@@ -93,6 +93,19 @@ class DocumentoNativo {
     }
   }
 
+  /// Pagina web salvata in PDF dal motore del browser del sistema (WebKit, WebView, Edge): (byte, titolo).
+  /// Su iPhone, iPad e Mac è una pagina continua; su Windows e Android è già divisa in fogli.
+  static Future<(Uint8List, String)> paginaWeb(String url, {int larghezza = 820}) async {
+    try {
+      final r = await _c.invokeMapMethod<String, dynamic>('paginaWeb', {'url': url, 'larghezza': larghezza});
+      return (r!['pdf'] as Uint8List, (r['titolo'] as String?) ?? '');
+    } on PlatformException catch (e) {
+      throw ErrorePdfNativo(e.code, e.message ?? e.code);
+    } on MissingPluginException {
+      throw ErrorePdfNativo('web', 'Non disponibile su questo sistema');
+    }
+  }
+
   /// Riconoscimento del testo di un'immagine (PNG o JPEG) con il sistema, sul dispositivo:
   /// parole con il riquadro in frazioni dell'immagine (origine in alto a sinistra).
   static Future<List<(String, double, double, double, double)>> riconosciTesto(Uint8List immagine, {List<String> lingue = const ['it-IT', 'en-US']}) async {

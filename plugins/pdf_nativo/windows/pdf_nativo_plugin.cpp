@@ -190,6 +190,79 @@ class PdfNativoPlugin : public flutter::Plugin {
       });
       return;
     }
+    if (metodo == "paginaWeb") {
+      std::string url;
+      if (auto v = Valore(a, "url")) {
+        if (auto t = std::get_if<std::string>(v)) url = *t;
+      }
+      if (!(url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) || url.find('"') != std::string::npos) {
+        result->Error("web", "Indirizzo non valido");
+        return;
+      }
+      auto r = std::shared_ptr<flutter::MethodResult<EncodableValue>>(std::move(result));
+      Lavora([this, url, r, chiuso = chiuso_]() {
+        // Microsoft Edge (sempre presente in Windows 10 e 11) apre la pagina senza finestra e la stampa in PDF
+        std::wstring edge;
+        for (const wchar_t* variabile : {L"ProgramFiles(x86)", L"ProgramFiles", L"LOCALAPPDATA"}) {
+          wchar_t base[MAX_PATH];
+          if (GetEnvironmentVariableW(variabile, base, MAX_PATH) == 0) continue;
+          std::wstring c = std::wstring(base) + L"\\Microsoft\\Edge\\Application\\msedge.exe";
+          if (GetFileAttributesW(c.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            edge = c;
+            break;
+          }
+        }
+        if (edge.empty()) {
+          if (chiuso->load()) return;
+          Rimanda([r]() { r->Error("web", "Microsoft Edge non trovato: serve per creare il PDF dalla pagina web."); });
+          return;
+        }
+        wchar_t tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        const std::wstring uscita = std::wstring(tmp) + L"codex-web-" + std::to_wstring(GetTickCount64()) + L".pdf";
+        const std::wstring profilo = std::wstring(tmp) + L"codex-edge";
+        std::wstring riga = L"\"" + edge + L"\" --headless --disable-gpu --no-first-run --no-default-browser-check --hide-scrollbars"
+                            L" --no-pdf-header-footer --print-to-pdf-no-header --virtual-time-budget=8000"
+                            L" --user-data-dir=\"" + profilo + L"\" --print-to-pdf=\"" + uscita + L"\" \"" + winrt::to_hstring(url).c_str() + L"\"";
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        std::vector<wchar_t> comando(riga.begin(), riga.end());
+        comando.push_back(0);
+        if (!CreateProcessW(nullptr, comando.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+          if (chiuso->load()) return;
+          Rimanda([r]() { r->Error("web", "Impossibile avviare Microsoft Edge"); });
+          return;
+        }
+        const DWORD atteso = WaitForSingleObject(pi.hProcess, 90000);
+        if (atteso == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        auto dati = std::make_shared<std::vector<uint8_t>>();
+        HANDLE f = CreateFileW(uscita.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) {
+          LARGE_INTEGER n{};
+          GetFileSizeEx(f, &n);
+          dati->resize(static_cast<size_t>(n.QuadPart));
+          DWORD letti = 0;
+          if (!dati->empty()) ReadFile(f, dati->data(), static_cast<DWORD>(dati->size()), &letti, nullptr);
+          dati->resize(letti);
+          CloseHandle(f);
+          DeleteFileW(uscita.c_str());
+        }
+        if (chiuso->load()) return;
+        if (dati->size() < 64) {
+          Rimanda([r]() { r->Error("web", "La pagina non si è potuta salvare in PDF (controllare l'indirizzo e la connessione)."); });
+          return;
+        }
+        Rimanda([r, dati]() {
+          r->Success(EncodableValue(EncodableMap{{EncodableValue("pdf"), EncodableValue(*dati)}, {EncodableValue("titolo"), EncodableValue(std::string())}}));
+        });
+      });
+      return;
+    }
     if (metodo == "ocr") {
       auto v = Valore(a, "immagine");
       const auto* dati = v ? std::get_if<std::vector<uint8_t>>(v) : nullptr;

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'schermate/biblioteca_schermata.dart';
 import 'servizi/biblioteca.dart';
 import 'servizi/sincronizzazione.dart';
+import 'widget/pagina_web.dart';
 import 'servizi/istanza_unica.dart';
 import 'tema.dart';
 
@@ -17,6 +18,7 @@ Future<void> main(List<String> argomenti) async {
   if (Platform.isWindows && await ApriFile.passaAllaPrima(argomenti)) exit(0);
   await Future.wait([Impostazioni.istanza.carica(), Biblioteca.istanza.carica(), IstanzaUnica.avvia()]);
   unawaited(Sincronizzazione.istanza.avvia());
+  unawaited(installaServizioPdfMac());
   runApp(const Codex());
   WidgetsBinding.instance.addPostFrameCallback((_) => _fileDalSistema(argomenti));
 }

@@ -9,6 +9,6 @@ Pod::Spec.new do |s|
   s.source_files     = 'Classes/**/*'
   s.dependency 'Flutter'
   s.platform         = :ios, '13.0'
-  s.frameworks       = 'PDFKit', 'VisionKit', 'Vision'
+  s.frameworks       = 'PDFKit', 'VisionKit', 'Vision', 'WebKit'
   s.swift_version    = '5.0'
 end

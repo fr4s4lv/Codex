@@ -13,7 +13,11 @@ def aggiorna(percorso, mac):
         'LSHandlerRank': 'Alternate',
         'LSItemContentTypes': ['com.adobe.pdf'],
     }]
+    # pagine web da «Crea PDF da pagina web» anche se non sono in https
+    p['NSAppTransportSecurity'] = {'NSAllowsArbitraryLoadsInWebContent': True}
     if not mac:
+        # indirizzi codex://web?url=… dall'estensione «PDF con Codex» del menu Condividi
+        p['CFBundleURLTypes'] = [{'CFBundleURLName': 'it.codex.web', 'CFBundleURLSchemes': ['codex']}]
         p['UIFileSharingEnabled'] = True
         p['LSSupportsOpeningDocumentsInPlace'] = True
         p['UISupportsDocumentBrowser'] = False

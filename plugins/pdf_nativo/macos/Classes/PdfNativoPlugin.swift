@@ -7,6 +7,7 @@ import AppKit
 #endif
 import PDFKit
 import Vision
+import WebKit
 #if os(iOS)
 import VisionKit
 #endif
@@ -19,6 +20,7 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
   private var prossimo = 1
   private let blocco = NSLock()
   private let coda = DispatchQueue(label: "codex.pdf_nativo", qos: .userInitiated)
+  private var pagineWeb: [CaricatorePagina] = []
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     #if os(iOS)
@@ -84,6 +86,18 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
       stampa(dati.data, nome: a["nome"] as? String ?? "Documento", result: result)
     case "appunti":
       result(immagineAppunti())
+    case "paginaWeb":
+      guard let testo = a["url"] as? String, let url = URL(string: testo), url.scheme == "http" || url.scheme == "https" else {
+        result(FlutterError(code: "web", message: "Indirizzo non valido", details: nil)); return
+      }
+      let larghezza = CGFloat((a["larghezza"] as? Int) ?? 820)
+      var caricatore: CaricatorePagina?
+      caricatore = CaricatorePagina(url: url, larghezza: larghezza) { [weak self] r in
+        result(r)
+        if let c = caricatore { self?.pagineWeb.removeAll { $0 === c } }
+        caricatore = nil
+      }
+      pagineWeb.append(caricatore!)
     case "ocr":
       guard let dati = a["immagine"] as? FlutterStandardTypedData else {
         result(FlutterError(code: "argomenti", message: "immagine mancante", details: nil)); return
@@ -308,3 +322,73 @@ extension PdfNativoPlugin: VNDocumentCameraViewControllerDelegate {
   }
 }
 #endif
+
+
+/// Carica una pagina web con WebKit (il motore di Safari) fuori dallo schermo e la salva in PDF,
+/// tutta intera in una pagina continua.
+final class CaricatorePagina: NSObject, WKNavigationDelegate {
+  let web: WKWebView
+  private let fine: (Any?) -> Void
+  private var finito = false
+  private var caricata = false
+
+  init(url: URL, larghezza: CGFloat, fine: @escaping (Any?) -> Void) {
+    let conf = WKWebViewConfiguration()
+    web = WKWebView(frame: CGRect(x: -20000, y: 0, width: larghezza, height: 1400), configuration: conf)
+    self.fine = fine
+    super.init()
+    web.navigationDelegate = self
+    #if os(iOS)
+    web.alpha = 0.01
+    web.isUserInteractionEnabled = false
+    PdfNativoPlugin.finestra()?.addSubview(web)
+    #endif
+    web.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 40))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+      self?.chiudi(FlutterError(code: "web", message: "La pagina non ha risposto in tempo", details: nil))
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    if caricata { return }
+    caricata = true
+    // si scorre fino in fondo perché si carichino anche le immagini "pigre", poi si torna su
+    web.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight); 1") { _, _ in }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+      guard let self = self else { return }
+      self.web.evaluateJavaScript("window.scrollTo(0, 0); document.title") { titolo, _ in
+        let t = titolo as? String ?? ""
+        if #available(iOS 14.0, macOS 11.0, *) {
+          self.web.createPDF(configuration: WKPDFConfiguration()) { esito in
+            switch esito {
+            case .success(let dati):
+              self.chiudi(["pdf": FlutterStandardTypedData(bytes: dati), "titolo": t])
+            case .failure(let e):
+              self.chiudi(FlutterError(code: "web", message: e.localizedDescription, details: nil))
+            }
+          }
+        } else {
+          self.chiudi(FlutterError(code: "web", message: "Serve iOS 14 o macOS 11", details: nil))
+        }
+      }
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    chiudi(FlutterError(code: "web", message: error.localizedDescription, details: nil))
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    chiudi(FlutterError(code: "web", message: error.localizedDescription, details: nil))
+  }
+
+  private func chiudi(_ r: Any?) {
+    if finito { return }
+    finito = true
+    web.stopLoading()
+    #if os(iOS)
+    web.removeFromSuperview()
+    #endif
+    fine(r)
+  }
+}

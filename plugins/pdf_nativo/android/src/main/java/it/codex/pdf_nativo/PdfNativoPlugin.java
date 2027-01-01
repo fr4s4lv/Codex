@@ -10,6 +10,9 @@ import android.graphics.Rect;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
+import android.print.StampaInPdf;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
@@ -89,6 +92,75 @@ public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallH
   @Override
   public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
     switch (call.method) {
+      case "paginaWeb": {
+        final String indirizzo = call.argument("url");
+        if (indirizzo == null || !(indirizzo.startsWith("http://") || indirizzo.startsWith("https://"))) {
+          result.error("web", "Indirizzo non valido", null);
+          return;
+        }
+        final Context ctx = attivita != null ? attivita : contesto;
+        final WebView web = new WebView(ctx);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setLoadWithOverviewMode(true);
+        web.getSettings().setUseWideViewPort(true);
+        final boolean[] finito = {false, false};
+        final Runnable scadenza = () -> {
+          if (finito[0]) return;
+          finito[0] = true;
+          web.destroy();
+          result.error("web", "La pagina non ha risposto in tempo", null);
+        };
+        principale.postDelayed(scadenza, 60000);
+        web.setWebViewClient(new WebViewClient() {
+          @Override public void onPageFinished(WebView v, String u) {
+            if (finito[1]) return;
+            finito[1] = true;
+            principale.postDelayed(() -> {
+              if (finito[0]) return;
+              PrintAttributes attributi = new PrintAttributes.Builder()
+                  .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                  .setResolution(new PrintAttributes.Resolution("pdf", "pdf", 600, 600))
+                  .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                  .build();
+              final File f = new File(cartella, "web-" + System.currentTimeMillis() + ".pdf");
+              final String titolo = v.getTitle() == null ? "" : v.getTitle();
+              StampaInPdf.scrivi(v.createPrintDocumentAdapter("Codex"), attributi, f, new StampaInPdf.Esito() {
+                @Override public void fatto(File file) {
+                  principale.post(() -> {
+                    if (finito[0]) return;
+                    finito[0] = true;
+                    principale.removeCallbacks(scadenza);
+                    try {
+                      byte[] dati = leggi(file);
+                      file.delete();
+                      Map<String, Object> r = new HashMap<>();
+                      r.put("pdf", dati);
+                      r.put("titolo", titolo);
+                      result.success(r);
+                    } catch (Exception e) {
+                      result.error("web", e.getMessage(), null);
+                    }
+                    web.destroy();
+                  });
+                }
+                @Override public void errore(String m) {
+                  principale.post(() -> {
+                    if (finito[0]) return;
+                    finito[0] = true;
+                    principale.removeCallbacks(scadenza);
+                    web.destroy();
+                    result.error("web", m, null);
+                  });
+                }
+              });
+            }, 2000);
+          }
+        });
+        web.layout(0, 0, 1080, 1920);
+        web.loadUrl(indirizzo);
+        return;
+      }
       case "ocr": {
         byte[] immagine = call.argument("immagine");
         if (immagine == null) { result.error("argomenti", "immagine mancante", null); return; }
@@ -240,6 +312,15 @@ public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallH
       }
       default:
         result.notImplemented();
+    }
+  }
+
+  private static byte[] leggi(File f) throws java.io.IOException {
+    try (InputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      byte[] b = new byte[65536];
+      int n;
+      while ((n = in.read(b)) > 0) out.write(b, 0, n);
+      return out.toByteArray();
     }
   }
 }
