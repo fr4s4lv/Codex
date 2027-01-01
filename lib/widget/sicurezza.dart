@@ -165,7 +165,7 @@ Future<void> togliProtezione(BuildContext context, DocumentoAperto doc) async {
     if (pw == null || !context.mounted) return;
     try {
       final prova = PdfDocumento.apri(doc.pdf.dati, password: pw);
-      if (prova.sicurezza?.proprietario != true) throw PasswordRichiesta();
+      if (prova.sicurezza?.proprietario != true) throw StateError('permessi');
     } catch (_) {
       if (context.mounted) avviso(context, 'Password dei permessi errata');
       return;
