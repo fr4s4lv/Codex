@@ -6,6 +6,7 @@ export 'motore/contenuto.dart';
 export 'motore/documento.dart';
 export 'motore/filtri.dart' show inflate, deflate;
 export 'motore/font/font.dart';
+export 'motore/font/testo_standard.dart';
 export 'motore/lessico.dart' show ErrorePdf;
 export 'motore/oggetti.dart';
 export 'motore/pagine.dart';

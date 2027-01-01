@@ -161,7 +161,7 @@ class GestoreCompila extends GestoreInterazione {
   Future<void> mettiFirma(int pagina, double x, double y, Map<String, dynamic> f, {WidgetCampo? campo}) async {
     final tratti = [
       for (final t in (f['tratti'] as List))
-        [for (final p in (t as List)) ((p as List)[0] as num).toDouble(), ((p)[1] as num).toDouble()]
+        [for (final q in (t as List)) ...[((q as List)[0] as num).toDouble(), (q[1] as num).toDouble()]]
     ];
     final pt = [
       for (final t in tratti) [for (var i = 0; i + 1 < t.length; i += 2) (t[i], t[i + 1])]
