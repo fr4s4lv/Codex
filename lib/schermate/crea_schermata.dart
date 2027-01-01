@@ -21,7 +21,10 @@ import 'lettore_schermata.dart';
 
 /// Crea PDF: pagina vuota, immagini, scansione, documenti di testo e Word, appunti, unione di file diversi.
 class CreaSchermata extends StatefulWidget {
-  const CreaSchermata({super.key});
+  const CreaSchermata({super.key, this.avvia});
+
+  /// Azione da avviare subito: 'scansione', 'immagini', 'file'.
+  final String? avvia;
 
   @override
   State<CreaSchermata> createState() => _CreaSchermataState();
@@ -32,6 +35,24 @@ class _CreaSchermataState extends State<CreaSchermata> {
   String _stato = '';
 
   bool get _mobile => Platform.isIOS || Platform.isAndroid;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.avvia;
+    if (a != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        switch (a) {
+          case 'scansione':
+            _scansione();
+          case 'immagini':
+            _immagini();
+          case 'file':
+            _daFile();
+        }
+      });
+    }
+  }
 
   Future<void> _completa(PdfDocumento doc, String titolo) async {
     proprietaNuovo(doc, titolo);

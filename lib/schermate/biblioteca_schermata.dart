@@ -9,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:pdf_nativo/pdf_nativo.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../widget/riquadri.dart';
+import 'confronta_schermata.dart';
 import '../widget/impostazioni_dialogo.dart';
 import '../widget/pagina_web.dart';
 import 'flussi_schermata.dart';
@@ -143,40 +145,100 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
         .where((v) => (!_soloPreferiti || v.preferito) && (_filtro.isEmpty || v.titolo.toLowerCase().contains(_filtro) || v.nomeFile.toLowerCase().contains(_filtro)))
         .toList();
     final largo = MediaQuery.sizeOf(context).width >= 700;
+    final scuro = tema.brightness == Brightness.dark;
+    final lato = largo ? 32.0 : 16.0;
+    Future<void> crea([String? avvia]) async {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CreaSchermata(avvia: avvia)));
+      _b.aggiornaCartella();
+    }
+
+    final mobile = Platform.isIOS || Platform.isAndroid;
+    final azioni = <(IconData, String, String, Color, VoidCallback)>[
+      (Icons.folder_open, 'Apri un PDF', 'Dal dispositivo, da iCloud o da un\'altra app', ColoriStrumenti.rosso, _scegli),
+      (Icons.note_add_outlined, 'Crea PDF', 'Da pagine vuote, documenti, appunti', ColoriStrumenti.blu, () => crea()),
+      if (mobile) (Icons.document_scanner_outlined, 'Scansiona', 'Con la fotocamera, ritagliata e raddrizzata', ColoriStrumenti.verde, () => crea('scansione'))
+      else (Icons.photo_library_outlined, 'Da immagini', 'Foto e immagini, una per pagina', ColoriStrumenti.verde, () => crea('immagini')),
+      (Icons.language, 'Da pagina web', 'Un sito salvato in PDF, come nel browser', ColoriStrumenti.azzurro, () => creaDaPaginaWeb(context)),
+      (Icons.merge_type, 'Unisci file', 'PDF, immagini e documenti in un solo PDF', ColoriStrumenti.arancio, () => crea('file')),
+      (Icons.compare_outlined, 'Confronta', 'Le differenze tra due versioni', ColoriStrumenti.viola, () => confrontaDueFile(context)),
+      (Icons.playlist_play, 'Azioni guidate', 'Più operazioni, anche su tanti file', ColoriStrumenti.oro, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FlussiSchermata()))),
+      (Icons.badge_outlined, 'Firme e ID digitali', 'Firme disegnate, certificati, sincronizzazione', ColoriStrumenti.grigio, () => mostraImpostazioni(context)),
+    ];
+    final recenti = _b.voci.where((v) => v.esiste).take(largo ? 4 : 3).toList();
     final intestazione = Padding(
-      padding: EdgeInsets.fromLTRB(largo ? 32 : 18, largo ? 28 : 12, largo ? 32 : 18, 8),
+      padding: EdgeInsets.fromLTRB(lato, largo ? 24 : 10, lato, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('Codex', style: tema.textTheme.displayMedium?.copyWith(color: tema.colorScheme.primary)),
-          const Spacer(),
-          IconButton(
-            tooltip: 'Azioni guidate ed elaborazione di più file',
-            icon: const Icon(Icons.playlist_play),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FlussiSchermata())),
-          ),
-          IconButton(tooltip: 'Impostazioni', icon: const Icon(Icons.settings_outlined), onPressed: () => mostraImpostazioni(context)),
-          _MenuTema(),
-        ]),
-        const SizedBox(height: 2),
-        Text('Lettore ed editor di PDF', style: tema.textTheme.bodySmall),
-        const SizedBox(height: 18),
-        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          FilledButton.icon(onPressed: _scegli, icon: const Icon(Icons.folder_open), label: const Text('Apri PDF')),
-          OutlinedButton.icon(
-            onPressed: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CreaSchermata()));
-              _b.aggiornaCartella();
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('Crea PDF'),
-          ),
-          SizedBox(
-            width: largo ? 280 : double.infinity,
-            child: TextField(
-              decoration: const InputDecoration(hintText: 'Cerca tra i documenti', prefixIcon: Icon(Icons.search, size: 20)),
-              onChanged: (t) => setState(() => _filtro = t.toLowerCase().trim()),
+        // riquadro principale
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.fromLTRB(largo ? 28 : 18, largo ? 22 : 16, largo ? 20 : 10, largo ? 24 : 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: scuro ? const [Color(0xFF3A1F2A), Color(0xFF1B2740)] : const [Color(0xFF9E2A22), Color(0xFF2E4A7D)],
             ),
+            boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 24, offset: Offset(0, 10))],
           ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('Codex', style: tema.textTheme.displayMedium?.copyWith(color: Colors.white)),
+              const Spacer(),
+              Theme(
+                data: tema.copyWith(iconTheme: const IconThemeData(color: Colors.white)),
+                child: IconButtonTheme(
+                  data: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: Colors.white)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(tooltip: 'Impostazioni', icon: const Icon(Icons.settings_outlined), onPressed: () => mostraImpostazioni(context)),
+                    _MenuTema(),
+                  ]),
+                ),
+              ),
+            ]),
+            Text('Leggere, modificare, firmare e creare PDF', style: tema.textTheme.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: largo ? 420 : double.infinity,
+              child: TextField(
+                style: const TextStyle(color: Colori.inchiostro),
+                decoration: InputDecoration(
+                  hintText: 'Cerca tra i documenti',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+                onChanged: (t) => setState(() => _filtro = t.toLowerCase().trim()),
+              ),
+            ),
+          ]),
+        ),
+        if (_filtro.isEmpty) ...[
+          const TitoloSezione('Strumenti'),
+          LayoutBuilder(builder: (context, v) {
+            final colonne = (v.maxWidth / (largo ? 250 : 165)).floor().clamp(2, 4);
+            final l = (v.maxWidth - (colonne - 1) * 12) / colonne;
+            return Wrap(spacing: 12, runSpacing: 12, children: [
+              for (final (icona, titolo, descrizione, colore, azione) in azioni)
+                Riquadro(icona: icona, titolo: titolo, descrizione: largo ? descrizione : null, colore: colore, larghezza: l, compatto: !largo, suTocco: azione),
+            ]);
+          }),
+          if (recenti.isNotEmpty && !_soloPreferiti) ...[
+            const TitoloSezione('Continua a leggere'),
+            SizedBox(
+              height: largo ? 150 : 132,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: recenti.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => _Continua(voce: recenti[i], larghezza: largo ? 320 : 270, suApri: () => _azione(recenti[i], 'apri')),
+              ),
+            ),
+          ],
+        ],
+        TitoloSezione(_filtro.isNotEmpty ? 'Risultati' : (_soloPreferiti ? 'Preferiti' : 'Tutti i documenti'), azioni: [
+          const SizedBox(width: 8),
           FilterChip(
             label: const Text('Preferiti'),
             avatar: Icon(_soloPreferiti ? Icons.star : Icons.star_border, size: 18),
@@ -185,8 +247,6 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
             onSelected: (v) => setState(() => _soloPreferiti = v),
           ),
         ]),
-        const SizedBox(height: 22),
-        Text(_soloPreferiti ? 'PREFERITI' : 'DOCUMENTI RECENTI', style: tema.textTheme.labelSmall),
       ]),
     );
     final griglia = voci.isEmpty
@@ -275,6 +335,62 @@ class _MenuTema extends StatelessWidget {
           CheckedPopupMenuItem(value: ThemeMode.light, checked: modo == ThemeMode.light, child: const Text('Chiaro')),
           CheckedPopupMenuItem(value: ThemeMode.dark, checked: modo == ThemeMode.dark, child: const Text('Scuro')),
         ],
+      ),
+    );
+  }
+}
+
+/// Riquadro «Continua a leggere»: miniatura, titolo e avanzamento della lettura.
+class _Continua extends StatelessWidget {
+  const _Continua({required this.voce, required this.larghezza, required this.suApri});
+  final VoceBiblioteca voce;
+  final double larghezza;
+  final VoidCallback suApri;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final scuro = tema.brightness == Brightness.dark;
+    final mini = File(Biblioteca.istanza.miniatura(voce.percorso));
+    final avanzamento = voce.pagine > 1 ? (voce.pagina + 1) / voce.pagine : 0.0;
+    return SizedBox(
+      width: larghezza,
+      child: Material(
+        color: scuro ? const Color(0xFF1C2433) : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        elevation: 2,
+        shadowColor: Colors.black26,
+        child: InkWell(
+          onTap: suApri,
+          child: Row(children: [
+            SizedBox(
+              width: larghezza * 0.32,
+              height: double.infinity,
+              child: ColoredBox(
+                color: Colors.white,
+                child: mini.existsSync()
+                    ? Image.file(mini, fit: BoxFit.cover, alignment: Alignment.topCenter)
+                    : Icon(Icons.picture_as_pdf, size: 36, color: tema.colorScheme.primary.withValues(alpha: 0.6)),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(voce.titolo, maxLines: 2, overflow: TextOverflow.ellipsis, style: tema.textTheme.titleMedium),
+                  const Spacer(),
+                  if (voce.pagine > 0) Text('Pagina ${voce.pagina + 1} di ${voce.pagine}', style: tema.textTheme.bodySmall),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(value: avanzamento, minHeight: 5, backgroundColor: tema.colorScheme.outlineVariant),
+                  ),
+                ]),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }

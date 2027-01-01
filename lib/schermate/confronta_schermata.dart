@@ -19,6 +19,27 @@ Future<void> confrontaCon(BuildContext context, DocumentoAperto doc) async {
   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConfrontaSchermata(vecchio: doc, nuovo: altro, chiudiNuovo: true)));
 }
 
+/// Confronto di due file scelti dalla schermata iniziale.
+Future<void> confrontaDueFile(BuildContext context) async {
+  final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf'], dialogTitle: 'Primo documento (la versione precedente)');
+  final primo = r?.files.firstOrNull?.path;
+  if (primo == null || !context.mounted) return;
+  final a = await apriConPassword(context, primo);
+  if (a == null || !context.mounted) return;
+  final r2 = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf'], dialogTitle: 'Secondo documento (la versione nuova)');
+  final secondo = r2?.files.firstOrNull?.path;
+  if (secondo == null || !context.mounted) {
+    await a.chiudi();
+    return;
+  }
+  final b = await apriConPassword(context, secondo);
+  if (b == null || !context.mounted) {
+    await a.chiudi();
+    return;
+  }
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConfrontaSchermata(vecchio: a, nuovo: b, chiudiNuovo: true, chiudiVecchio: true)));
+}
+
 class _Evidenze extends GestoreInterazione {
   _Evidenze(this.doc, this.vecchio);
   final DocumentoAperto doc;

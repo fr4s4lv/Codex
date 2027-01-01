@@ -42,6 +42,7 @@ import '../widget/pannello_laterale.dart';
 import '../widget/tavolozza.dart';
 import '../widget/vista_pagine.dart';
 import '../widget/libro.dart';
+import '../widget/riquadri.dart';
 
 enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti, firme }
 
@@ -165,6 +166,50 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     'doppiaCopertina': ('Due pagine con copertina', Icons.auto_stories_outlined),
     'libro': ('Libro da sfogliare', Icons.import_contacts),
   };
+
+  void _modo(Modalita m) => setState(() => _impostaModalita(m));
+
+  void _strumenti() {
+    mostraTuttiGliStrumenti(context, [
+      GruppoStrumenti('Commenti e revisione', ColoriStrumenti.arancio, [
+        (Icons.mode_comment_outlined, 'Commenta', 'Evidenziare, note, forme, disegno, timbri', () => _modo(Modalita.commenti)),
+        (Icons.forum_outlined, 'Elenco dei commenti', 'Tutti i commenti con risposte e stato', () => _mostra(_Pannello.commenti)),
+        (Icons.compare_outlined, 'Confronta', 'Le differenze con un\'altra versione', () => _menu('confronta')),
+        (Icons.history, 'Cronologia delle versioni', 'Aprire o ripristinare un salvataggio precedente', () => _menu('versioni')),
+      ]),
+      GruppoStrumenti('Modifica', ColoriStrumenti.rosso, [
+        (Icons.edit_document, 'Modifica testo e immagini', 'Direttamente sulla pagina, con i caratteri originali', () => _modo(Modalita.modifica)),
+        (Icons.auto_awesome_mosaic_outlined, 'Organizza le pagine', 'Riordinare, ruotare, inserire, estrarre, dividere', () => _modo(Modalita.pagine)),
+        (Icons.format_paint_outlined, 'Intestazioni e filigrane', 'Numeri di pagina, Bates, sfondi (in Organizza)', () => _modo(Modalita.pagine)),
+        (Icons.bookmark_border, 'Segnalibri', 'Indice del documento', () => _mostra(_Pannello.segnalibri)),
+      ]),
+      GruppoStrumenti('Moduli e firme', ColoriStrumenti.verde, [
+        (Icons.draw_outlined, 'Compila e firma', 'Campi, testo libero, firma disegnata', () => _modo(Modalita.compila)),
+        (Icons.dynamic_form_outlined, 'Prepara modulo', 'Creare campi, calcoli e convalide', () => _modo(Modalita.prepara)),
+        (Icons.verified_outlined, 'Firma con certificato', 'Firma digitale con un ID', () {
+          _modo(Modalita.proteggi);
+          _redazione.scegli(StrumentoRedazione.firma);
+        }),
+        (Icons.fact_check_outlined, 'Verifica le firme', 'Chi ha firmato e se il documento è cambiato', () => _menu('firme')),
+      ]),
+      GruppoStrumenti('Protezione', ColoriStrumenti.viola, [
+        (Icons.format_strikethrough, 'Redigi', 'Cancellare per sempre testo e immagini', () => _modo(Modalita.proteggi)),
+        (Icons.lock_outline, doc.pdf.sicurezza == null ? 'Proteggi con password' : 'Togli la protezione', 'Cifratura AES a 256 bit e permessi', () => _menu('proteggi')),
+        (Icons.cleaning_services_outlined, 'Togli i dati nascosti', 'Metadati, script, allegati, testo invisibile', () => pulisciDocumento(context, doc)),
+      ]),
+      GruppoStrumenti('Converti e stampa', ColoriStrumenti.azzurro, [
+        (Icons.output, 'Esporta', 'Word, Excel, RTF, HTML, testo, immagini', () => _menu('esporta')),
+        (Icons.document_scanner_outlined, 'Riconosci il testo', 'Rendere ricercabili le scansioni (OCR)', () => _menu('ocr')),
+        (Icons.compress, 'Riduci le dimensioni', 'Immagini ricompresse, file più leggero', () => _menu('riduci')),
+        (Icons.menu_book, 'Opuscolo', 'Libretto da stampare fronte/retro e piegare', () => _menu('opuscolo')),
+        (Icons.print_outlined, 'Stampa', 'Con la finestra di stampa del sistema', () => _menu('stampa')),
+      ]),
+      GruppoStrumenti('Automazione', ColoriStrumenti.oro, [
+        (Icons.playlist_play, 'Azioni guidate', 'Più operazioni in un colpo solo', () => _menu('azioni')),
+        (Icons.info_outline, 'Proprietà del documento', 'Titolo, autore, parole chiave', () => _menu('proprieta')),
+      ]),
+    ]);
+  }
 
   void _pennaCambiata() {
     _controllo.soloPenna = Impostazioni.istanza.soloPenna.value;
@@ -821,6 +866,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         IconButton(tooltip: doc.cosaAnnullare == null ? 'Annulla' : 'Annulla: ${doc.cosaAnnullare}', icon: const Icon(Icons.undo), onPressed: doc.puoAnnullare ? doc.annulla : null),
         IconButton(tooltip: doc.cosaRipetere == null ? 'Ripeti' : 'Ripeti: ${doc.cosaRipetere}', icon: const Icon(Icons.redo), onPressed: doc.puoRipetere ? doc.ripeti : null),
         if (doc.modificato) IconButton(tooltip: 'Salva (Ctrl+S)', icon: const Icon(Icons.save_outlined), onPressed: salva),
+        IconButton(tooltip: 'Tutti gli strumenti', icon: const Icon(Icons.apps_rounded), onPressed: _strumenti),
         if (_modalita != Modalita.pagine) ...[
           IconButton(
             tooltip: 'Miniature',
