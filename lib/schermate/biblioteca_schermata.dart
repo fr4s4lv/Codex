@@ -11,8 +11,11 @@ import 'package:share_plus/share_plus.dart';
 
 import '../motore.dart';
 import '../servizi/biblioteca.dart';
+import '../servizi/creazione.dart';
+import '../servizi/sessione.dart';
 import '../tema.dart';
 import '../widget/dialoghi.dart';
+import 'crea_schermata.dart';
 import 'lettore_schermata.dart';
 
 class BibliotecaSchermata extends StatefulWidget {
@@ -25,8 +28,27 @@ class BibliotecaSchermata extends StatefulWidget {
 /// Apre uno o più file (dal selettore, dal trascinamento o dal sistema).
 Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
   for (final origine in percorsi) {
-    if (!origine.toLowerCase().endsWith('.pdf')) {
-      avviso(context, '${p.basename(origine)}: per ora Codex apre solo i PDF.');
+    final est = p.extension(origine).toLowerCase().replaceFirst('.', '');
+    if (est != 'pdf') {
+      if (!estensioniConvertibili.contains(est)) {
+        avviso(context, '${p.basename(origine)}: formato non supportato.');
+        continue;
+      }
+      // immagini e documenti si convertono in PDF
+      try {
+        final d = PdfDocumento.nuovo();
+        await aggiungiFile(d, origine);
+        final titolo = p.basenameWithoutExtension(origine);
+        proprietaNuovo(d, titolo);
+        final dest = await Biblioteca.istanza.percorsoLibero('$titolo.pdf');
+        await File(dest).writeAsBytes(d.salvaCompleto(), flush: true);
+        final doc = await DocumentoAperto.apri(dest);
+        Biblioteca.istanza.registra(dest, titolo: titolo, pagine: doc.misure.length);
+        if (!context.mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc)));
+      } catch (e) {
+        if (context.mounted) avviso(context, 'Impossibile convertire ${p.basename(origine)}: $e');
+      }
       continue;
     }
     try {
@@ -71,7 +93,7 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
     final r = await FilePicker.platform.pickFiles(
       dialogTitle: 'Apri PDF',
       type: FileType.custom,
-      allowedExtensions: const ['pdf'],
+      allowedExtensions: estensioniConvertibili,
       allowMultiple: true,
     );
     if (r == null || !mounted) return;
@@ -125,6 +147,14 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
         const SizedBox(height: 18),
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
           FilledButton.icon(onPressed: _scegli, icon: const Icon(Icons.folder_open), label: const Text('Apri PDF')),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CreaSchermata()));
+              _b.aggiornaCartella();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Crea PDF'),
+          ),
           SizedBox(
             width: largo ? 280 : double.infinity,
             child: TextField(

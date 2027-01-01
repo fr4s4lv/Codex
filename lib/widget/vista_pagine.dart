@@ -19,6 +19,29 @@ enum Adattamento { larghezza, pagina, libero }
 
 enum Strumento { selezione, mano }
 
+/// Strumento che lavora sulle pagine (commenti, forme, firme…): riceve i gesti in coordinate PDF.
+abstract class GestoreInterazione extends ChangeNotifier {
+  MouseCursor get cursore => SystemMouseCursors.precise;
+
+  /// true se il trascinamento con un dito deve disegnare invece di scorrere.
+  bool get catturaTrascinamento => true;
+  void inizio(int pagina, double x, double y) {}
+  void movimento(int pagina, double x, double y) {}
+  void fine() {}
+  void annullaGesto() {}
+  void tocco(int pagina, double x, double y) {}
+  void doppioTocco(int pagina, double x, double y) {}
+
+  /// Passaggio del mouse (per mostrare dove si agirà).
+  void sopra(int pagina, double x, double y) {}
+
+  /// Anteprima sopra la pagina: [m] porta dallo spazio PDF ai pixel logici della pagina.
+  void disegna(Canvas canvas, int pagina, Matrice m) {}
+  KeyEventResult tasto(KeyEvent e) => KeyEventResult.ignored;
+
+  void aggiorna() => notifyListeners();
+}
+
 class Selezione {
   final int pagina, inizio, fine;
   const Selezione(this.pagina, this.inizio, this.fine);
@@ -36,6 +59,8 @@ class ControlloVista extends ChangeNotifier {
 
   /// Rotazione della sola vista (non cambia il file), in gradi.
   int rotazioneVista = 0;
+
+  GestoreInterazione? gestore;
 
   List<Corrispondenza> risultati = const [];
   int risultatoCorrente = -1;
@@ -75,12 +100,15 @@ class _Riga {
 }
 
 class VistaPagine extends StatefulWidget {
-  const VistaPagine({super.key, required this.doc, required this.disegnatore, required this.controllo, this.mostraCollegamenti = true, this.suCollegamento});
+  const VistaPagine({super.key, required this.doc, required this.disegnatore, required this.controllo, this.mostraCollegamenti = true, this.suCollegamento, this.sovrapposizione});
   final DocumentoAperto doc;
   final Disegnatore disegnatore;
   final ControlloVista controllo;
   final bool mostraCollegamenti;
   final void Function(String uri)? suCollegamento;
+
+  /// Widget da mettere sopra una pagina (es. campi dei moduli in modifica), posizionati con la matrice data.
+  final Widget? Function(int pagina, Matrice vista, Size misura)? sovrapposizione;
 
   @override
   State<VistaPagine> createState() => _VistaPagineState();
@@ -100,6 +128,7 @@ class _VistaPagineState extends State<VistaPagine> {
   double? _distanzaIniziale;
   double _fattore = 1;
   Offset _fuocoPizzico = Offset.zero;
+  Offset _ultimoFuoco = Offset.zero;
 
   ControlloVista get c => widget.controllo;
   DocumentoAperto get doc => widget.doc;
@@ -269,6 +298,38 @@ class _VistaPagineState extends State<VistaPagine> {
     return null;
   }
 
+  (double, double)? _puntoSuPagina(int pg, Offset vista) {
+    final contenuto = Offset(vista.dx + (_o.hasClients ? _o.offset : 0), vista.dy + (_v.hasClients ? _v.offset : 0));
+    final o = _origine(pg);
+    final inv = _matriceVista(pg).inversa();
+    if (inv == null) return null;
+    return inv.applica(contenuto.dx - o.dx, contenuto.dy - o.dy);
+  }
+
+  int? _paginaGesto;
+
+  void _gestoInizio(Offset v) {
+    final g = c.gestore;
+    final p = _puntoPdf(v);
+    if (g == null || p == null) return;
+    _paginaGesto = p.$1;
+    g.inizio(p.$1, p.$2, p.$3);
+  }
+
+  void _gestoMovimento(Offset v) {
+    final g = c.gestore, pg = _paginaGesto;
+    if (g == null || pg == null) return;
+    final p = _puntoSuPagina(pg, v);
+    if (p != null) g.movimento(pg, p.$1, p.$2);
+  }
+
+  void _gestoFine() {
+    final g = c.gestore;
+    if (g == null || _paginaGesto == null) return;
+    _paginaGesto = null;
+    g.fine();
+  }
+
   // ---------------------------------------------------------------------------
   // Navigazione e ingrandimento
 
@@ -341,7 +402,12 @@ class _VistaPagineState extends State<VistaPagine> {
       final p = _puntatori.values.toList();
       _distanzaIniziale = (p[0] - p[1]).distance;
       _fuocoPizzico = (p[0] + p[1]) / 2;
+      _ultimoFuoco = _fuocoPizzico;
       _fattore = 1;
+      if (_paginaGesto != null) {
+        _paginaGesto = null;
+        c.gestore?.annullaGesto();
+      }
       setState(() {});
     }
   }
@@ -351,6 +417,12 @@ class _VistaPagineState extends State<VistaPagine> {
     _puntatori[e.pointer] = e.localPosition;
     if (_puntatori.length == 2 && _distanzaIniziale != null && _distanzaIniziale! > 0) {
       final p = _puntatori.values.toList();
+      final fuoco = (p[0] + p[1]) / 2;
+      final d = fuoco - _ultimoFuoco;
+      _ultimoFuoco = fuoco;
+      // con due dita si scorre anche (utile quando uno strumento usa il dito singolo per disegnare)
+      if (_v.hasClients) _v.jumpTo((_v.offset - d.dy).clamp(0.0, _v.position.maxScrollExtent));
+      if (_o.hasClients) _o.jumpTo((_o.offset - d.dx).clamp(0.0, _o.position.maxScrollExtent));
       setState(() {
         _fattore = ((p[0] - p[1]).distance / _distanzaIniziale!).clamp(0.2, 8.0);
       });
@@ -414,6 +486,7 @@ class _VistaPagineState extends State<VistaPagine> {
   }
 
   KeyEventResult _tasto(FocusNode n, KeyEvent e) {
+    if (c.gestore != null && c.gestore!.tasto(e) == KeyEventResult.handled) return KeyEventResult.handled;
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
     final ctrl = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
@@ -520,6 +593,10 @@ class _VistaPagineState extends State<VistaPagine> {
   void _tocco(TapUpDetails d) {
     _fuoco.requestFocus();
     final p = _puntoPdf(d.localPosition);
+    if (c.gestore != null) {
+      if (p != null) c.gestore!.tocco(p.$1, p.$2, p.$3);
+      return;
+    }
     if (c.selezione != null) {
       c.selezione = null;
       c.aggiorna();
@@ -606,10 +683,17 @@ class _VistaPagineState extends State<VistaPagine> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: _tocco,
-              onDoubleTapDown: (d) => _selezionaParola(d.localPosition),
+              onDoubleTapDown: (d) {
+                if (c.gestore != null) {
+                  final p = _puntoPdf(d.localPosition);
+                  if (p != null) c.gestore!.doppioTocco(p.$1, p.$2, p.$3);
+                } else {
+                  _selezionaParola(d.localPosition);
+                }
+              },
               onDoubleTap: () {},
-              onLongPressStart: (d) => _touch ? _selezionaParola(d.localPosition) : _iniziaSelezione(d.localPosition),
-              onLongPressMoveUpdate: (d) => _estendiSelezione(d.localPosition),
+              onLongPressStart: c.gestore != null ? null : (d) => _touch ? _selezionaParola(d.localPosition) : _iniziaSelezione(d.localPosition),
+              onLongPressMoveUpdate: c.gestore != null ? null : (d) => _estendiSelezione(d.localPosition),
               onHorizontalDragEnd: c.disposizione == 'singola' && _larghezzaContenuto <= _vista.width + 1
                   ? (d) {
                       final v = d.primaryVelocity ?? 0;
@@ -617,7 +701,25 @@ class _VistaPagineState extends State<VistaPagine> {
                       if (v > 300) c.vaiA(c.paginaCorrente - 1);
                     }
                   : null,
-              child: c.strumento == Strumento.selezione
+              child: c.gestore != null
+                  ? GestureDetector(
+                      onPanStart: c.gestore!.catturaTrascinamento ? (d) => _gestoInizio(d.localPosition) : null,
+                      onPanUpdate: c.gestore!.catturaTrascinamento ? (d) => _gestoMovimento(d.localPosition) : null,
+                      onPanEnd: c.gestore!.catturaTrascinamento ? (_) => _gestoFine() : null,
+                      onPanCancel: c.gestore!.catturaTrascinamento ? () => c.gestore?.annullaGesto() : null,
+                      child: MouseRegion(
+                        cursor: c.gestore!.cursore,
+                        onHover: (e) {
+                          final p = _puntoPdf(e.localPosition);
+                          if (p != null) c.gestore?.sopra(p.$1, p.$2, p.$3);
+                        },
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: c.gestore!.catturaTrascinamento ? <PointerDeviceKind>{} : null),
+                          child: ClipRect(child: vista),
+                        ),
+                      ),
+                    )
+                  : c.strumento == Strumento.selezione
                   ? GestureDetector(
                       supportedDevices: mouse,
                       onPanStart: (d) => _iniziaSelezione(d.localPosition),
@@ -665,6 +767,7 @@ class _VistaPagineState extends State<VistaPagine> {
             dpr: dpr,
             visibile: visibile.width > 0 && visibile.height > 0 ? visibile : null,
             matrice: _matriceVista(i),
+            sovrapposizione: widget.sovrapposizione?.call(i, _matriceVista(i), rect.size),
           ),
         ));
       }
@@ -685,6 +788,7 @@ class _Pagina extends StatelessWidget {
     required this.dpr,
     required this.visibile,
     required this.matrice,
+    this.sovrapposizione,
   });
   final int indice;
   final DocumentoAperto doc;
@@ -693,6 +797,7 @@ class _Pagina extends StatelessWidget {
   final double scala, dpr;
   final Rect? visibile;
   final Matrice matrice;
+  final Widget? sovrapposizione;
 
   @override
   Widget build(BuildContext context) {
@@ -753,6 +858,7 @@ class _Pagina extends StatelessWidget {
       child: Stack(fit: StackFit.expand, children: [
         pagina,
         IgnorePointer(child: CustomPaint(painter: _PitturaEvidenze(doc, controllo, indice, matrice))),
+        if (sovrapposizione != null) sovrapposizione!,
       ]),
     );
   }
@@ -793,7 +899,7 @@ class _PitturaPagina extends CustomPainter {
 }
 
 class _PitturaEvidenze extends CustomPainter {
-  _PitturaEvidenze(this.doc, this.c, this.indice, this.m);
+  _PitturaEvidenze(this.doc, this.c, this.indice, this.m) : super(repaint: c.gestore);
   final DocumentoAperto doc;
   final ControlloVista c;
   final int indice;
@@ -842,6 +948,7 @@ class _PitturaEvidenze extends CustomPainter {
         canvas.drawPath(_percorso(q), Paint()..color = const Color(0x552E6BE6));
       }
     }
+    c.gestore?.disegna(canvas, indice, m);
   }
 
   @override

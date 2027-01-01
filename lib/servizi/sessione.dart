@@ -72,9 +72,54 @@ class DocumentoAperto extends ChangeNotifier {
 
   bool testoPronto(int i) => _testi.containsKey(i);
 
+  // ---------------------------------------------------------------------------
+  // Annulla e ripeti
+
+  final List<(String, StatoModifiche)> _annulla = [];
+  final List<(String, StatoModifiche)> _ripeti = [];
+  int _salvataA = 0;
+
+  bool get puoAnnullare => _annulla.isNotEmpty;
+  bool get puoRipetere => _ripeti.isNotEmpty;
+  String? get cosaAnnullare => _annulla.isEmpty ? null : _annulla.last.$1;
+  String? get cosaRipetere => _ripeti.isEmpty ? null : _ripeti.last.$1;
+
+  /// Esegue una modifica con il motore, la rende annullabile e aggiorna il disegno.
+  Future<T> modifica<T>(String descrizione, T Function() f, {bool testoCambiato = true}) async {
+    final prima = pdf.fotografa();
+    final T r;
+    try {
+      r = f();
+    } catch (e) {
+      pdf.ripristina(prima);
+      rethrow;
+    }
+    _annulla.add((descrizione, prima));
+    if (_annulla.length > 100) _annulla.removeAt(0);
+    _ripeti.clear();
+    await aggiornaDopoModifica(testoCambiato: testoCambiato);
+    return r;
+  }
+
+  Future<void> annulla() async {
+    if (_annulla.isEmpty) return;
+    final (d, s) = _annulla.removeLast();
+    _ripeti.add((d, pdf.fotografa()));
+    pdf.ripristina(s);
+    await aggiornaDopoModifica();
+  }
+
+  Future<void> ripeti() async {
+    if (_ripeti.isEmpty) return;
+    final (d, s) = _ripeti.removeLast();
+    _annulla.add((d, pdf.fotografa()));
+    pdf.ripristina(s);
+    await aggiornaDopoModifica();
+  }
+
   /// Da chiamare dopo ogni modifica fatta con il motore: aggiorna il disegno.
   Future<void> aggiornaDopoModifica({bool testoCambiato = true}) async {
-    modificato = true;
+    modificato = _annulla.length != _salvataA || _daSalvare;
     final dati = _perIlDisegno(pdf, pdf.dati);
     final nuovo = await DocumentoNativo.apri(dati);
     final vecchio = nativo;
@@ -91,7 +136,16 @@ class DocumentoAperto extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Salva sul file (incrementale se possibile) e riapre il documento dai byte salvati.
+  /// Modifiche fatte fuori da [modifica] (es. documenti creati da zero) che vanno comunque salvate.
+  bool _daSalvare = false;
+  void segnaDaSalvare() {
+    _daSalvare = true;
+    modificato = true;
+    notifyListeners();
+  }
+
+  /// Salva sul file. Il documento resta aperto con le sue modifiche (e si possono ancora annullare):
+  /// il salvataggio incrementale riscrive ogni volta il file originale con tutte le modifiche in coda.
   Future<void> salva({String? come, bool completo = false}) async {
     final dati = completo ? pdf.salvaCompleto() : pdf.salvaIncrementale();
     final dest = come ?? percorso;
@@ -99,12 +153,14 @@ class DocumentoAperto extends ChangeNotifier {
     await tmp.writeAsBytes(dati, flush: true);
     await tmp.rename(dest);
     percorso = dest;
-    pdf = PdfDocumento.apri(dati, password: password);
-    _estrattore = EstrattoreTesto(pdf);
-    _testi.clear();
-    pagine = pdf.pagine();
+    _salvataA = _annulla.length;
+    _daSalvare = false;
     modificato = false;
     Biblioteca.istanza.registra(dest, titolo: titolo, pagine: pagine.length);
+    try {
+      await File(Biblioteca.istanza.miniatura(dest)).delete();
+      Biblioteca.istanza.miniaturaCambiata();
+    } catch (_) {}
     notifyListeners();
   }
 

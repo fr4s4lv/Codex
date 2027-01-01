@@ -15,6 +15,15 @@ class Impostazioni {
   final modalitaNotte = ValueNotifier<bool>(false);
   final disposizione = ValueNotifier<String>('continua'); // continua, singola, doppia, doppiaCopertina
   final mostraAnnotazioni = ValueNotifier<bool>(true);
+
+  /// Nome dell'autore dei commenti (come in Acrobat, Preferenze → Commenti).
+  final autore = ValueNotifier<String>('');
+
+  /// Firme e iniziali salvate: tratti in coordinate 0..1 (y verso il basso) con le proporzioni del riquadro.
+  final firme = ValueNotifier<List<Map<String, dynamic>>>(const []);
+
+  /// Colori e spessori scelti per ogni strumento di commento.
+  final stiliStrumenti = ValueNotifier<Map<String, dynamic>>(const {});
   late File _file;
 
   Future<void> carica() async {
@@ -26,8 +35,14 @@ class Impostazioni {
       modalitaNotte.value = j['notte'] == true;
       disposizione.value = (j['disposizione'] as String?) ?? 'continua';
       mostraAnnotazioni.value = j['annotazioni'] != false;
+      autore.value = (j['autore'] as String?) ?? '';
+      firme.value = [for (final f in (j['firme'] as List? ?? const [])) Map<String, dynamic>.from(f as Map)];
+      stiliStrumenti.value = Map<String, dynamic>.from((j['stili'] as Map?) ?? const {});
     } catch (_) {}
-    for (final n in [tema, modalitaNotte, disposizione, mostraAnnotazioni]) {
+    if (autore.value.isEmpty) {
+      autore.value = Platform.environment['USERNAME'] ?? Platform.environment['USER'] ?? '';
+    }
+    for (final n in [tema, modalitaNotte, disposizione, mostraAnnotazioni, autore, firme, stiliStrumenti]) {
       n.addListener(salva);
     }
   }
@@ -39,6 +54,9 @@ class Impostazioni {
         'notte': modalitaNotte.value,
         'disposizione': disposizione.value,
         'annotazioni': mostraAnnotazioni.value,
+        'autore': autore.value,
+        'firme': firme.value,
+        'stili': stiliStrumenti.value,
       }));
     } catch (_) {}
   }

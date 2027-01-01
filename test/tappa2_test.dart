@@ -133,7 +133,7 @@ void main() {
     expect(ps[0].titolo, 2);
     expect(ps[1].testo, 'Perché no?');
     expect(ps[2].segno, '•');
-    final rtf = blocchiDaRtf(r'{\rtf1\ansi{\fonttbl{\f0 Times;}}{\colortbl;\red255\green0\blue0;}\f0 Ciao {\b mondo}\par\qc citt\'e0\par}');
+    final rtf = blocchiDaRtf(r"{\rtf1\ansi{\fonttbl{\f0 Times;}}{\colortbl;\red255\green0\blue0;}\f0 Ciao {\b mondo}\par\qc citt\'e0\par}");
     final pr = rtf.whereType<Paragrafo>().toList();
     expect(pr[0].testo, 'Ciao mondo');
     expect(pr[0].segmenti.last.grassetto, true);

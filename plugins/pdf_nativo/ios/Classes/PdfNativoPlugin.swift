@@ -6,6 +6,9 @@ import FlutterMacOS
 import AppKit
 #endif
 import PDFKit
+#if os(iOS)
+import VisionKit
+#endif
 
 /// Disegna le pagine dei PDF con PDFKit (contenuto e annotazioni).
 /// Il motore di Codex legge e modifica i file; qui si fa solo il disegno, in un'area
@@ -75,10 +78,102 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
           }
         }
       }
+    case "stampa":
+      guard let dati = a["dati"] as? FlutterStandardTypedData else { result(false); return }
+      stampa(dati.data, nome: a["nome"] as? String ?? "Documento", result: result)
+    case "appunti":
+      result(immagineAppunti())
+    case "scansione":
+      #if os(iOS)
+      scansione(result: result)
+      #else
+      result(FlutterMethodNotImplemented)
+      #endif
     default:
       result(FlutterMethodNotImplemented)
     }
   }
+
+  // MARK: stampa
+
+  private func stampa(_ dati: Data, nome: String, result: @escaping FlutterResult) {
+    #if os(iOS)
+    let c = UIPrintInteractionController.shared
+    let info = UIPrintInfo(dictionary: nil)
+    info.jobName = nome
+    info.outputType = .general
+    c.printInfo = info
+    c.printingItem = dati
+    let vista = PdfNativoPlugin.finestra()?.rootViewController?.view
+    if UIDevice.current.userInterfaceIdiom == .pad, let v = vista {
+      c.present(from: CGRect(x: v.bounds.midX, y: 60, width: 1, height: 1), in: v, animated: true) { _, fatto, _ in result(fatto) }
+    } else {
+      c.present(animated: true) { _, fatto, _ in result(fatto) }
+    }
+    #else
+    guard let doc = PDFDocument(data: dati) else { result(false); return }
+    let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+    info.jobDisposition = .spool
+    guard let op = doc.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: true) else { result(false); return }
+    op.jobTitle = nome
+    op.showsPrintPanel = true
+    op.showsProgressPanel = true
+    if let w = NSApplication.shared.mainWindow ?? NSApplication.shared.windows.first {
+      op.runModal(for: w, delegate: nil, didRun: nil, contextInfo: nil)
+      result(true)
+    } else {
+      result(op.run())
+    }
+    #endif
+  }
+
+  // MARK: appunti
+
+  private func immagineAppunti() -> Any? {
+    #if os(iOS)
+    if let img = UIPasteboard.general.image, let png = img.pngData() {
+      return ["png": FlutterStandardTypedData(bytes: png)]
+    }
+    #else
+    let pb = NSPasteboard.general
+    if let png = pb.data(forType: .png) {
+      return ["png": FlutterStandardTypedData(bytes: png)]
+    }
+    if let tiff = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+      return ["png": FlutterStandardTypedData(bytes: png)]
+    }
+    if let pdf = pb.data(forType: .pdf) {
+      return ["pdf": FlutterStandardTypedData(bytes: pdf)]
+    }
+    #endif
+    return nil
+  }
+
+  // MARK: scansione (iPhone e iPad)
+
+  #if os(iOS)
+  static func finestra() -> UIWindow? {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scene.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scene.first?.windows.first
+  }
+
+  private var risultatoScansione: FlutterResult?
+
+  private func scansione(result: @escaping FlutterResult) {
+    guard VNDocumentCameraViewController.isSupported else {
+      result(FlutterError(code: "scansione", message: "La scansione non è disponibile su questo dispositivo", details: nil)); return
+    }
+    guard let radice = PdfNativoPlugin.finestra()?.rootViewController else {
+      result(FlutterError(code: "scansione", message: "finestra non trovata", details: nil)); return
+    }
+    var sopra = radice
+    while let p = sopra.presentedViewController { sopra = p }
+    risultatoScansione = result
+    let vc = VNDocumentCameraViewController()
+    vc.delegate = self
+    sopra.present(vc, animated: true)
+  }
+  #endif
 
   /// area = [x, y, l, a] in frazioni della pagina visualizzata (origine in alto a sinistra).
   private func disegna(_ doc: PDFDocument, _ indice: Int, _ lp: Int, _ ap: Int, _ area: [Double], _ annotazioni: Bool) -> Data? {
@@ -122,3 +217,31 @@ public class PdfNativoPlugin: NSObject, FlutterPlugin {
     return ok ? buffer : nil
   }
 }
+
+#if os(iOS)
+extension PdfNativoPlugin: VNDocumentCameraViewControllerDelegate {
+  public func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+    var pagine: [FlutterStandardTypedData] = []
+    for i in 0..<scan.pageCount {
+      if let j = scan.imageOfPage(at: i).jpegData(compressionQuality: 0.85) {
+        pagine.append(FlutterStandardTypedData(bytes: j))
+      }
+    }
+    controller.dismiss(animated: true)
+    risultatoScansione?(pagine)
+    risultatoScansione = nil
+  }
+
+  public func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+    controller.dismiss(animated: true)
+    risultatoScansione?([FlutterStandardTypedData]())
+    risultatoScansione = nil
+  }
+
+  public func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
+    controller.dismiss(animated: true)
+    risultatoScansione?(FlutterError(code: "scansione", message: error.localizedDescription, details: nil))
+    risultatoScansione = nil
+  }
+}
+#endif

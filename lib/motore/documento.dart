@@ -24,6 +24,15 @@ class VoceXref {
   const VoceXref(this.tipo, this.posizione, this.gen);
 }
 
+class StatoModifiche {
+  final Map<int, PdfOggetto> modificati;
+  final Set<int> eliminati;
+  final PdfDizionario trailer;
+  final int prossimo;
+  final GestoreSicurezza? sicurezza;
+  StatoModifiche(this.modificati, this.eliminati, this.trailer, this.prossimo, this.sicurezza);
+}
+
 class PasswordRichiesta implements Exception {
   final bool errata;
   PasswordRichiesta(this.errata);
@@ -516,6 +525,22 @@ class PdfDocumento {
   }
 
   bool get modificato => modificati.isNotEmpty || eliminati.isNotEmpty;
+
+  /// Fotografia delle modifiche, per annullare e ripetere.
+  StatoModifiche fotografa() => StatoModifiche(Map.of(modificati), Set.of(eliminati), trailer.copia(), _prossimoNumero, sicurezza);
+
+  void ripristina(StatoModifiche s) {
+    modificati
+      ..clear()
+      ..addAll(s.modificati);
+    eliminati
+      ..clear()
+      ..addAll(s.eliminati);
+    trailer = s.trailer.copia();
+    _prossimoNumero = s.prossimo;
+    sicurezza = s.sicurezza;
+    _cache.clear();
+  }
 
   /// Numero di generazione attuale dell'oggetto.
   int generazione(int nr) => modificati.containsKey(nr) && !xref.containsKey(nr) ? 0 : (xref[nr]?.gen ?? 0);

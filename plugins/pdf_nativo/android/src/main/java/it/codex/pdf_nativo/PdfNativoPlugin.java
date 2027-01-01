@@ -1,17 +1,32 @@
 package it.codex.pdf_nativo;
 
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
+import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.print.PageRange;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
+import android.print.PrintManager;
 
 import androidx.annotation.NonNull;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
@@ -20,11 +35,21 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 
 /** Disegno delle pagine con PdfRenderer (i PDF cifrati arrivano già decifrati dal motore di Codex). */
-public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
+  private Activity attivita;
+  private Context contesto;
+
+  @Override public void onAttachedToActivity(@NonNull ActivityPluginBinding b) { attivita = b.getActivity(); }
+  @Override public void onDetachedFromActivityForConfigChanges() { attivita = null; }
+  @Override public void onReattachedToActivityForConfigChanges(@NonNull ActivityPluginBinding b) { attivita = b.getActivity(); }
+  @Override public void onDetachedFromActivity() { attivita = null; }
+
   private MethodChannel canale;
   private File cartella;
   private final Map<Integer, PdfRenderer> documenti = new HashMap<>();
@@ -35,6 +60,7 @@ public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallH
 
   @Override
   public void onAttachedToEngine(@NonNull FlutterPluginBinding b) {
+    contesto = b.getApplicationContext();
     cartella = new File(b.getApplicationContext().getCacheDir(), "pdf_nativo");
     cartella.mkdirs();
     canale = new MethodChannel(b.getBinaryMessenger(), "codex/pdf_nativo");
@@ -119,6 +145,59 @@ public class PdfNativoPlugin implements FlutterPlugin, MethodChannel.MethodCallH
             principale.post(() -> result.error("disegno", String.valueOf(e.getMessage()), null));
           }
         });
+        break;
+      }
+      case "stampa": {
+        final byte[] dati = call.argument("dati");
+        final String nome = call.argument("nome");
+        if (attivita == null || dati == null) { result.success(false); break; }
+        try {
+          final File f = new File(cartella, "stampa.pdf");
+          try (FileOutputStream o = new FileOutputStream(f)) { o.write(dati); }
+          PrintManager pm = (PrintManager) attivita.getSystemService(Context.PRINT_SERVICE);
+          pm.print(nome == null ? "Documento" : nome, new PrintDocumentAdapter() {
+            @Override
+            public void onLayout(PrintAttributes vecchi, PrintAttributes nuovi, CancellationSignal annulla, LayoutResultCallback cb, Bundle extra) {
+              if (annulla.isCanceled()) { cb.onLayoutCancelled(); return; }
+              cb.onLayoutFinished(new PrintDocumentInfo.Builder(nome == null ? "documento.pdf" : nome + ".pdf")
+                  .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true);
+            }
+            @Override
+            public void onWrite(PageRange[] pagine, ParcelFileDescriptor dest, CancellationSignal annulla, WriteResultCallback cb) {
+              try (InputStream in = new FileInputStream(f); OutputStream out = new FileOutputStream(dest.getFileDescriptor())) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                cb.onWriteFinished(new PageRange[]{PageRange.ALL_PAGES});
+              } catch (Exception e) {
+                cb.onWriteFailed(e.getMessage());
+              }
+            }
+          }, null);
+          result.success(true);
+        } catch (Exception e) {
+          result.error("stampa", String.valueOf(e.getMessage()), null);
+        }
+        break;
+      }
+      case "appunti": {
+        try {
+          ClipboardManager cm = (ClipboardManager) contesto.getSystemService(Context.CLIPBOARD_SERVICE);
+          ClipData clip = cm.getPrimaryClip();
+          if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getUri() != null) {
+            try (InputStream in = contesto.getContentResolver().openInputStream(clip.getItemAt(0).getUri())) {
+              ByteArrayOutputStream out = new ByteArrayOutputStream();
+              byte[] buf = new byte[65536];
+              int n;
+              while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+              final Map<String, Object> m = new HashMap<>();
+              m.put("immagine", out.toByteArray());
+              result.success(m);
+              break;
+            }
+          }
+        } catch (Exception ignored) {}
+        result.success(null);
         break;
       }
       default:

@@ -5,6 +5,7 @@
 #include "include/pdf_nativo/pdf_nativo_plugin_c_api.h"
 
 #include <windows.h>
+#include <commdlg.h>
 
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
@@ -12,10 +13,14 @@
 
 #include <winrt/Windows.Data.Pdf.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.UI.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
@@ -253,7 +258,149 @@ class PdfNativoPlugin : public flutter::Plugin {
       });
       return;
     }
+    if (metodo == "appunti") {
+      result->Success(ImmagineAppunti());
+      return;
+    }
+    if (metodo == "stampa") {
+      auto v = Valore(a, "dati");
+      const auto* dati = v ? std::get_if<std::vector<uint8_t>>(v) : nullptr;
+      std::string nome = "Documento";
+      if (auto n = Valore(a, "nome")) {
+        if (auto s = std::get_if<std::string>(n)) nome = *s;
+      }
+      int64_t pagine = Intero(a, "pagine", 1);
+      if (!dati) {
+        result->Error("argomenti", "dati mancanti");
+        return;
+      }
+      Stampa(*dati, nome, pagine, std::move(result));
+      return;
+    }
     result->NotImplemented();
+  }
+
+  // Immagine negli appunti come file BMP (il formato DIB degli appunti con l'intestazione di file).
+  EncodableValue ImmagineAppunti() {
+    if (!::IsClipboardFormatAvailable(CF_DIB) || !::OpenClipboard(nullptr)) return EncodableValue();
+    EncodableValue esito;
+    HANDLE h = ::GetClipboardData(CF_DIB);
+    if (h) {
+      const auto* dib = static_cast<const uint8_t*>(::GlobalLock(h));
+      const size_t n = ::GlobalSize(h);
+      if (dib && n >= sizeof(BITMAPINFOHEADER)) {
+        const auto* bih = reinterpret_cast<const BITMAPINFOHEADER*>(dib);
+        size_t extra = (bih->biCompression == BI_BITFIELDS && bih->biSize == sizeof(BITMAPINFOHEADER)) ? 12 : 0;
+        size_t tavolozza = bih->biClrUsed ? bih->biClrUsed * 4 : (bih->biBitCount <= 8 ? (size_t(1) << bih->biBitCount) * 4 : 0);
+        const uint32_t inizio = static_cast<uint32_t>(14 + bih->biSize + extra + tavolozza);
+        std::vector<uint8_t> bmp(14 + n);
+        const uint32_t totale = static_cast<uint32_t>(bmp.size());
+        bmp[0] = 'B';
+        bmp[1] = 'M';
+        memcpy(&bmp[2], &totale, 4);
+        memset(&bmp[6], 0, 4);
+        memcpy(&bmp[10], &inizio, 4);
+        memcpy(&bmp[14], dib, n);
+        esito = EncodableValue(EncodableMap{{EncodableValue("bmp"), EncodableValue(bmp)}});
+      }
+      if (dib) ::GlobalUnlock(h);
+    }
+    ::CloseClipboard();
+    return esito;
+  }
+
+  // Stampa: finestra di stampa di Windows, poi ogni pagina disegnata da Windows.Data.Pdf e inviata alla stampante.
+  void Stampa(const std::vector<uint8_t>& dati, const std::string& nome, int64_t pagine, Risultato result) {
+    PRINTPAGERANGE intervalli[16];
+    PRINTDLGEXW pd = {};
+    pd.lStructSize = sizeof(pd);
+    pd.hwndOwner = Finestra();
+    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOCURRENTPAGE | PD_USEDEVMODECOPIESANDCOLLATE;
+    pd.nPageRanges = 0;
+    pd.nMaxPageRanges = 16;
+    pd.lpPageRanges = intervalli;
+    pd.nMinPage = 1;
+    pd.nMaxPage = static_cast<DWORD>(pagine < 1 ? 1 : pagine);
+    pd.nCopies = 1;
+    pd.nStartPage = START_PAGE_GENERAL;
+    const HRESULT hr = ::PrintDlgExW(&pd);
+    if (pd.hDevMode) ::GlobalFree(pd.hDevMode);
+    if (pd.hDevNames) ::GlobalFree(pd.hDevNames);
+    if (FAILED(hr) || pd.dwResultAction != PD_RESULT_PRINT || !pd.hDC) {
+      if (pd.hDC) ::DeleteDC(pd.hDC);
+      result->Success(EncodableValue(false));
+      return;
+    }
+    std::vector<std::pair<int, int>> scelte;
+    if (pd.Flags & PD_PAGENUMS) {
+      for (DWORD i = 0; i < pd.nPageRanges; i++) scelte.push_back({static_cast<int>(intervalli[i].nFromPage) - 1, static_cast<int>(intervalli[i].nToPage) - 1});
+    } else {
+      scelte.push_back({0, static_cast<int>(pagine) - 1});
+    }
+    HDC dc = pd.hDC;
+    auto copia = std::make_shared<std::vector<uint8_t>>(dati);
+    auto r = std::shared_ptr<flutter::MethodResult<EncodableValue>>(std::move(result));
+    std::wstring titolo = winrt::to_hstring(nome).c_str();
+    Lavora([this, dc, copia, scelte, titolo, r, chiuso = chiuso_]() {
+      bool ok = false;
+      try {
+        wss::InMemoryRandomAccessStream flusso;
+        wss::DataWriter scrivi(flusso);
+        scrivi.WriteBytes(winrt::array_view<const uint8_t>(copia->data(), copia->data() + copia->size()));
+        scrivi.StoreAsync().get();
+        scrivi.DetachStream();
+        flusso.Seek(0);
+        auto pdf = wdp::PdfDocument::LoadFromStreamAsync(flusso).get();
+        DOCINFOW di = {};
+        di.cbSize = sizeof(di);
+        di.lpszDocName = titolo.c_str();
+        if (::StartDocW(dc, &di) > 0) {
+          const int larghezza = ::GetDeviceCaps(dc, HORZRES), altezza = ::GetDeviceCaps(dc, VERTRES);
+          const int dpiX = ::GetDeviceCaps(dc, LOGPIXELSX);
+          for (auto [da, a] : scelte) {
+            for (int i = da; i <= a && i < static_cast<int>(pdf.PageCount()); i++) {
+              if (i < 0) continue;
+              auto pagina = pdf.GetPage(static_cast<uint32_t>(i));
+              const auto m = pagina.Size();
+              // adatta la pagina all'area stampabile mantenendo le proporzioni
+              const double s = std::min(larghezza / static_cast<double>(m.Width), altezza / static_cast<double>(m.Height));
+              const int w = static_cast<int>(m.Width * s), h = static_cast<int>(m.Height * s);
+              // si disegna a non più di 300 dpi: la stampante ingrandisce il resto
+              const double riduci = dpiX > 300 ? 300.0 / dpiX : 1.0;
+              wdp::PdfPageRenderOptions o;
+              o.DestinationWidth(static_cast<uint32_t>(w * riduci));
+              o.DestinationHeight(static_cast<uint32_t>(h * riduci));
+              o.BackgroundColor(winrt::Windows::UI::Color{255, 255, 255, 255});
+              o.BitmapEncoderId(winrt::Windows::Graphics::Imaging::BitmapEncoder::BmpEncoderId());
+              wss::InMemoryRandomAccessStream uscita;
+              pagina.RenderToStreamAsync(uscita, o).get();
+              const auto n = static_cast<uint32_t>(uscita.Size());
+              uscita.Seek(0);
+              wss::DataReader leggi(uscita);
+              leggi.LoadAsync(n).get();
+              std::vector<uint8_t> bmp(n);
+              leggi.ReadBytes(winrt::array_view<uint8_t>(bmp.data(), bmp.data() + bmp.size()));
+              if (n < 54) continue;
+              uint32_t inizio;
+              memcpy(&inizio, &bmp[10], 4);
+              const auto* info = reinterpret_cast<const BITMAPINFO*>(&bmp[14]);
+              ::StartPage(dc);
+              ::SetStretchBltMode(dc, HALFTONE);
+              ::StretchDIBits(dc, (larghezza - w) / 2, (altezza - h) / 2, w, h, 0, 0, info->bmiHeader.biWidth, std::abs(info->bmiHeader.biHeight),
+                              &bmp[inizio], info, DIB_RGB_COLORS, SRCCOPY);
+              ::EndPage(dc);
+            }
+          }
+          ::EndDoc(dc);
+          ok = true;
+        }
+      } catch (...) {
+        ok = false;
+      }
+      ::DeleteDC(dc);
+      if (chiuso->load()) return;
+      Rimanda([r, ok]() { r->Success(EncodableValue(ok)); });
+    });
   }
 };
 

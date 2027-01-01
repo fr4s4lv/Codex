@@ -60,6 +60,39 @@ class DocumentoNativo {
     return c.future;
   }
 
+  /// Finestra di stampa del sistema per i byte PDF dati. true se la stampa è partita.
+  static Future<bool> stampa(Uint8List dati, {String nome = 'Documento', int pagine = 1}) async {
+    try {
+      return await _c.invokeMethod<bool>('stampa', {'dati': dati, 'nome': nome, 'pagine': pagine}) ?? false;
+    } on PlatformException catch (e) {
+      throw ErrorePdfNativo(e.code, e.message ?? e.code);
+    }
+  }
+
+  /// Immagine (o PDF, sul Mac) negli appunti del sistema: (tipo, byte) oppure null.
+  static Future<(String, Uint8List)?> appunti() async {
+    try {
+      final r = await _c.invokeMapMethod<String, dynamic>('appunti');
+      if (r == null || r.isEmpty) return null;
+      final k = r.keys.first;
+      return (k, r[k] as Uint8List);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Scansione con la fotocamera (iPhone e iPad): pagine JPEG già raddrizzate e ritagliate.
+  static Future<List<Uint8List>> scansione() async {
+    try {
+      final r = await _c.invokeListMethod<Uint8List>('scansione');
+      return r ?? const [];
+    } on PlatformException catch (e) {
+      throw ErrorePdfNativo(e.code, e.message ?? e.code);
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
   Future<void> chiudi() async {
     if (_chiuso) return;
     _chiuso = true;

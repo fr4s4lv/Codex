@@ -202,3 +202,45 @@ Future<void> mostraProprieta(BuildContext context, DocumentoAperto doc) async {
     },
   );
 }
+
+/// Proprietà modificabili (titolo, autore, oggetto, parole chiave) e informazioni sul file.
+Future<void> modificaProprieta(BuildContext context, DocumentoAperto doc) async {
+  final pr = doc.pdf.proprieta();
+  final campi = {
+    'Title': TextEditingController(text: pr['Title'] ?? ''),
+    'Author': TextEditingController(text: pr['Author'] ?? ''),
+    'Subject': TextEditingController(text: pr['Subject'] ?? ''),
+    'Keywords': TextEditingController(text: pr['Keywords'] ?? ''),
+  };
+  const nomi = {'Title': 'Titolo', 'Author': 'Autore', 'Subject': 'Oggetto', 'Keywords': 'Parole chiave'};
+  final r = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Proprietà del documento'),
+      content: SizedBox(
+        width: 480,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final e in campi.entries)
+            Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: TextField(controller: e.value, decoration: InputDecoration(labelText: nomi[e.key]))),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, 'info'), child: const Text('Altre informazioni…')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, 'salva'), child: const Text('Applica')),
+      ],
+    ),
+  );
+  if (r == 'info' && context.mounted) {
+    await mostraProprieta(context, doc);
+  } else if (r == 'salva') {
+    final valori = {for (final e in campi.entries) e.key: e.value.text.trim()};
+    final cambiati = valori.entries.any((e) => (pr[e.key] ?? '') != e.value);
+    if (cambiati) {
+      await doc.modifica('Proprietà', () {
+        doc.pdf.impostaProprieta(valori);
+        doc.pdf.impostaProprieta({'Producer': 'Codex'});
+      }, testoCambiato: false);
+    }
+  }
+}
