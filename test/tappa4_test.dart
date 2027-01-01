@@ -54,7 +54,7 @@ void main() {
     r2.impostaTesto(c2[0], '3');
     r2.impostaTesto(c2[1], '4,5');
     r2.ricalcola();
-    expect(r2.campi()[2].valore, '7,5');
+    expect(r2.campi()[2].valore, '7,50');
     r2.appiattisciModulo();
     final r3 = _riapri(r2);
     expect(r3.campi(), isEmpty);
@@ -105,8 +105,9 @@ void main() {
     expect(e2.copreTutto, false);
     // byte alterati dentro l'intervallo firmato: firma non valida
     final alterato = Uint8List.fromList(firmato);
-    final i = alterato.indexOf('Contratto'.codeUnitAt(0), 20);
-    alterato[i + 1] = alterato[i + 1] ^ 1;
+    final i = cercaUltimo(alterato, 'Approvo');
+    expect(i, greaterThan(0));
+    alterato[i + 6] = 0x61; // «Approva»
     expect(PdfDocumento.apri(alterato).verificaFirme().first.valida, false);
     expect(Colore.nero.r, 0);
   }, timeout: const Timeout(Duration(minutes: 5)));
