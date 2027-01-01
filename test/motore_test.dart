@@ -5,6 +5,7 @@ import 'package:codex/motore.dart';
 import 'package:codex/motore/cifratura.dart';
 import 'package:codex/motore/filtri.dart';
 import 'package:codex/motore/font/cmap.dart';
+import 'package:codex/motore/lessico.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _b(String s) => Uint8List.fromList(latin1.encode(s));

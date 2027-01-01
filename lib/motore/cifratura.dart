@@ -456,48 +456,48 @@ class GestoreSicurezza {
     return true;
   }
 
-  Uint8List _chiaveOggetto(int num, int gen, MetodoCifratura m) {
+  Uint8List _chiaveOggetto(int nr, int gen, MetodoCifratura m) {
     if (m == MetodoCifratura.aesv3) return chiave;
-    final d = <int>[...chiave, num & 0xFF, (num >> 8) & 0xFF, (num >> 16) & 0xFF, gen & 0xFF, (gen >> 8) & 0xFF];
+    final d = <int>[...chiave, nr & 0xFF, (nr >> 8) & 0xFF, (nr >> 16) & 0xFF, gen & 0xFF, (gen >> 8) & 0xFF];
     if (m == MetodoCifratura.aesv2) d.addAll([0x73, 0x41, 0x6C, 0x54]);
     final h = md5(d);
     final n = chiave.length + 5 > 16 ? 16 : chiave.length + 5;
     return h.sublist(0, n);
   }
 
-  Uint8List _decifra(Uint8List dati, int num, int gen, MetodoCifratura m) {
+  Uint8List _decifra(Uint8List dati, int nr, int gen, MetodoCifratura m) {
     if (m == MetodoCifratura.nessuno || dati.isEmpty) return dati;
-    final k = _chiaveOggetto(num, gen, m);
+    final k = _chiaveOggetto(nr, gen, m);
     if (m == MetodoCifratura.rc4) return rc4(k, dati);
     if (dati.length < 16) return Uint8List(0);
     return Aes(k).decifraCbc(dati.sublist(16), dati.sublist(0, 16));
   }
 
-  Uint8List _cifra(Uint8List dati, int num, int gen, MetodoCifratura m) {
+  Uint8List _cifra(Uint8List dati, int nr, int gen, MetodoCifratura m) {
     if (m == MetodoCifratura.nessuno) return dati;
-    final k = _chiaveOggetto(num, gen, m);
+    final k = _chiaveOggetto(nr, gen, m);
     if (m == MetodoCifratura.rc4) return rc4(k, dati);
     final rnd = Random.secure();
     final iv = List<int>.generate(16, (_) => rnd.nextInt(256));
     return Uint8List.fromList([...iv, ...Aes(k).cifraCbc(dati, iv)]);
   }
 
-  Uint8List decifraStream(Uint8List d, int num, int gen) => _decifra(d, num, gen, metodoStream);
-  Uint8List cifraStream(Uint8List d, int num, int gen) => _cifra(d, num, gen, metodoStream);
-  Uint8List decifraStringa(Uint8List d, int num, int gen) => _decifra(d, num, gen, metodoStringhe);
-  Uint8List cifraStringa(Uint8List d, int num, int gen) => _cifra(d, num, gen, metodoStringhe);
+  Uint8List decifraStream(Uint8List d, int nr, int gen) => _decifra(d, nr, gen, metodoStream);
+  Uint8List cifraStream(Uint8List d, int nr, int gen) => _cifra(d, nr, gen, metodoStream);
+  Uint8List decifraStringa(Uint8List d, int nr, int gen) => _decifra(d, nr, gen, metodoStringhe);
+  Uint8List cifraStringa(Uint8List d, int nr, int gen) => _cifra(d, nr, gen, metodoStringhe);
 
-  /// Applica [f] a tutte le stringhe e agli stream contenuti in [o] (che appartiene all'oggetto num/gen).
-  PdfOggetto trasforma(PdfOggetto o, int num, int gen, {required bool cifrare}) {
+  /// Applica [f] a tutte le stringhe e agli stream contenuti in [o] (che appartiene all'oggetto nr/gen).
+  PdfOggetto trasforma(PdfOggetto o, int nr, int gen, {required bool cifrare}) {
     if (o is PdfStringa) {
-      final b = cifrare ? cifraStringa(o.byte, num, gen) : decifraStringa(o.byte, num, gen);
+      final b = cifrare ? cifraStringa(o.byte, nr, gen) : decifraStringa(o.byte, nr, gen);
       return PdfStringa(b, esadecimale: o.esadecimale || cifrare);
     }
     if (o is PdfArray) {
-      return PdfArray([for (final e in o.elementi) trasforma(e, num, gen, cifrare: cifrare)]);
+      return PdfArray([for (final e in o.elementi) trasforma(e, nr, gen, cifrare: cifrare)]);
     }
     if (o is PdfStream) {
-      final d = _trasformaDiz(o.dizionario, num, gen, cifrare);
+      final d = _trasformaDiz(o.dizionario, nr, gen, cifrare);
       final tipo = o.dizionario.nome('Type');
       if (tipo == 'XRef') return PdfStream(d, o.grezzo);
       if (tipo == 'Metadata' && !cifraMetadati) return PdfStream(d, o.grezzo);
@@ -506,13 +506,13 @@ class GestoreSicurezza {
       if (f is PdfArray && f.elementi.isNotEmpty && f[0] is PdfNome && (f[0] as PdfNome).nome == 'Crypt') {
         return PdfStream(d, o.grezzo);
       }
-      return PdfStream(d, cifrare ? cifraStream(o.grezzo, num, gen) : decifraStream(o.grezzo, num, gen));
+      return PdfStream(d, cifrare ? cifraStream(o.grezzo, nr, gen) : decifraStream(o.grezzo, nr, gen));
     }
-    if (o is PdfDizionario) return _trasformaDiz(o, num, gen, cifrare);
+    if (o is PdfDizionario) return _trasformaDiz(o, nr, gen, cifrare);
     return o;
   }
 
-  PdfDizionario _trasformaDiz(PdfDizionario d, int num, int gen, bool cifrare) {
+  PdfDizionario _trasformaDiz(PdfDizionario d, int nr, int gen, bool cifrare) {
     final n = PdfDizionario();
     final firma = d.nome('Type') == 'Sig' || d.contiene('ByteRange');
     d.voci.forEach((k, v) {
@@ -520,7 +520,7 @@ class GestoreSicurezza {
       if (firma && k == 'Contents') {
         n.voci[k] = v;
       } else {
-        n.voci[k] = trasforma(v, num, gen, cifrare: cifrare);
+        n.voci[k] = trasforma(v, nr, gen, cifrare: cifrare);
       }
     });
     return n;

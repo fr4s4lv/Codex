@@ -168,17 +168,17 @@ class PdfDocumento {
         }
         // errore frequente: sottosezione "1 n" che in realtà parte da 0
         if (i == 0 && inizio == 1 && tipo.valore == 'f' && (gen.valore as num).toInt() == 65535) inizio = 0;
-        final num = inizio + i;
-        if (xref.containsKey(num)) continue;
+        final nr = inizio + i;
+        if (xref.containsKey(nr)) continue;
         if (tipo.valore == 'n') {
           final posizione = (pos.valore as num).toInt();
           if (posizione > 0) {
-            xref[num] = VoceXref(TipoVoce.nelFile, posizione, (gen.valore as num).toInt());
+            xref[nr] = VoceXref(TipoVoce.nelFile, posizione, (gen.valore as num).toInt());
           } else {
-            xref[num] = const VoceXref(TipoVoce.libera, 0, 0);
+            xref[nr] = const VoceXref(TipoVoce.libera, 0, 0);
           }
         } else {
-          xref[num] = const VoceXref(TipoVoce.libera, 0, 0);
+          xref[nr] = const VoceXref(TipoVoce.libera, 0, 0);
         }
       }
     }
@@ -221,15 +221,15 @@ class PdfDocumento {
         final tipo = campo(larghezze[0], 1);
         final a = campo(larghezze[1], 0);
         final b = campo(larghezze[2], 0);
-        final num = indici[k] + i;
-        if (xref.containsKey(num)) continue;
+        final nr = indici[k] + i;
+        if (xref.containsKey(nr)) continue;
         switch (tipo) {
           case 1:
-            xref[num] = VoceXref(TipoVoce.nelFile, a, b);
+            xref[nr] = VoceXref(TipoVoce.nelFile, a, b);
           case 2:
-            xref[num] = VoceXref(TipoVoce.compressa, a, b);
+            xref[nr] = VoceXref(TipoVoce.compressa, a, b);
           default:
-            xref[num] = const VoceXref(TipoVoce.libera, 0, 0);
+            xref[nr] = const VoceXref(TipoVoce.libera, 0, 0);
         }
       }
     }
@@ -248,9 +248,9 @@ class PdfDocumento {
     for (final m in re.allMatches(testo)) {
       // l'inizio deve essere preceduto da uno spazio o dall'inizio del file
       if (m.start > 0 && !eSpazio(dati[m.start - 1]) && !eDelimitatore(dati[m.start - 1])) continue;
-      final num = int.parse(m.group(1)!);
+      final nr = int.parse(m.group(1)!);
       final gen = int.parse(m.group(2)!);
-      xref[num] = VoceXref(TipoVoce.nelFile, m.start, gen); // l'ultimo vince (aggiornamenti incrementali)
+      xref[nr] = VoceXref(TipoVoce.nelFile, m.start, gen); // l'ultimo vince (aggiornamenti incrementali)
     }
     for (final m in RegExp(r'trailer\s*<<').allMatches(testo)) {
       final an = Analizzatore(Lessico(dati, m.start + 7));
@@ -319,15 +319,15 @@ class PdfDocumento {
     if (a.tipo != TipoSimbolo.numero || b.tipo != TipoSimbolo.numero || c.tipo != TipoSimbolo.parola || c.valore != 'obj') {
       return null;
     }
-    final num = (a.valore as num).toInt();
-    if (atteso != null && num != atteso) return null;
-    _generazioni[num] = (b.valore as num).toInt();
+    final nr = (a.valore as num).toInt();
+    if (atteso != null && nr != atteso) return null;
+    _generazioni[nr] = (b.valore as num).toInt();
     final an = Analizzatore(l, risolviLunghezza: (o) {
       final v = risolvi(o);
       return v.intero;
     });
     final o = an.oggetto() ?? PdfNull.istanza;
-    return (num, o);
+    return (nr, o);
   }
 
   final Map<int, List<(int, int)>> _elenchiObjStm = {};
@@ -348,35 +348,35 @@ class PdfDocumento {
 
   final Set<int> _inLettura = {};
 
-  /// Legge l'oggetto indiretto [num] (già decifrato).
-  PdfOggetto leggi(int num) {
-    final m = modificati[num];
+  /// Legge l'oggetto indiretto [nr] (già decifrato).
+  PdfOggetto leggi(int nr) {
+    final m = modificati[nr];
     if (m != null) return m;
-    if (eliminati.contains(num)) return PdfNull.istanza;
-    final c = _cache[num];
+    if (eliminati.contains(nr)) return PdfNull.istanza;
+    final c = _cache[nr];
     if (c != null) return c;
-    final v = xref[num];
+    final v = xref[nr];
     if (v == null || v.tipo == TipoVoce.libera) return PdfNull.istanza;
-    if (!_inLettura.add(num)) return PdfNull.istanza; // riferimento circolare
+    if (!_inLettura.add(nr)) return PdfNull.istanza; // riferimento circolare
     try {
       PdfOggetto o = PdfNull.istanza;
       if (v.tipo == TipoVoce.nelFile) {
-        var r = v.posizione < dati.length ? _leggiOggettoA(v.posizione, num) : null;
+        var r = v.posizione < dati.length ? _leggiOggettoA(v.posizione, nr) : null;
         if (r == null) {
-          // posizione sbagliata: si cerca "num gen obj" nelle vicinanze e poi in tutto il file
-          final chiave = '$num ${v.gen} obj';
+          // posizione sbagliata: si cerca "nr gen obj" nelle vicinanze e poi in tutto il file
+          final chiave = '$nr ${v.gen} obj';
           var q = cerca(dati, chiave, max(0, v.posizione - 1024), min(dati.length, v.posizione + 1024));
           if (q < 0) q = cerca(dati, chiave);
           while (q > 0 && !eSpazio(dati[q - 1]) && !eDelimitatore(dati[q - 1])) {
             q = cerca(dati, chiave, q + 1);
           }
-          if (q >= 0) r = _leggiOggettoA(q, num);
+          if (q >= 0) r = _leggiOggettoA(q, nr);
         }
         if (r != null) {
           o = r.$2;
           final g = sicurezza;
-          if (g != null && !_eDizionarioCifratura(num)) {
-            o = g.trasforma(o, num, v.gen, cifrare: false);
+          if (g != null && !_eDizionarioCifratura(nr)) {
+            o = g.trasforma(o, nr, v.gen, cifrare: false);
           }
         }
       } else {
@@ -396,8 +396,8 @@ class PdfDocumento {
           final s = leggi(numStm) as PdfStream;
           final primo = s.dizionario['First'].intero ?? 0;
           var idx = v.gen;
-          if (idx >= elenco.length || elenco[idx].$1 != num) {
-            idx = elenco.indexWhere((e) => e.$1 == num);
+          if (idx >= elenco.length || elenco[idx].$1 != nr) {
+            idx = elenco.indexWhere((e) => e.$1 == nr);
           }
           if (idx >= 0) {
             final an = Analizzatore(Lessico(d, primo + elenco[idx].$2));
@@ -405,16 +405,16 @@ class PdfDocumento {
           }
         }
       }
-      _cache[num] = o;
+      _cache[nr] = o;
       return o;
     } finally {
-      _inLettura.remove(num);
+      _inLettura.remove(nr);
     }
   }
 
-  bool _eDizionarioCifratura(int num) {
+  bool _eDizionarioCifratura(int nr) {
     final e = trailer['Encrypt'];
-    return e is PdfRif && e.numero == num;
+    return e is PdfRif && e.numero == nr;
   }
 
   /// Segue i riferimenti indiretti.
@@ -518,7 +518,7 @@ class PdfDocumento {
   bool get modificato => modificati.isNotEmpty || eliminati.isNotEmpty;
 
   /// Numero di generazione attuale dell'oggetto.
-  int generazione(int num) => modificati.containsKey(num) && !xref.containsKey(num) ? 0 : (xref[num]?.gen ?? 0);
+  int generazione(int nr) => modificati.containsKey(nr) && !xref.containsKey(nr) ? 0 : (xref[nr]?.gen ?? 0);
 
   // -------------------------------------------------------------------------
   // Salvataggio
@@ -537,17 +537,17 @@ class PdfDocumento {
     return PdfArray([n, n]);
   }
 
-  Uint8List _corpoOggetto(int num, int gen, PdfOggetto o, {bool cifra = true}) {
+  Uint8List _corpoOggetto(int nr, int gen, PdfOggetto o, {bool cifra = true}) {
     var x = o;
     final g = sicurezza;
     if (g != null && cifra) {
-      x = g.trasforma(o, num, gen, cifrare: true);
+      x = g.trasforma(o, nr, gen, cifrare: true);
     }
     if (x is PdfStream) {
       x.dizionario['Length'] = PdfNumero(x.grezzo.length);
     }
     final s = Scrittore();
-    s.ascii('$num $gen obj\n');
+    s.ascii('$nr $gen obj\n');
     s.oggetto(x);
     s.ascii('\nendobj\n');
     return s.prendi();

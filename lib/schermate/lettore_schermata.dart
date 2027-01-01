@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../motore.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/disegno.dart';
 import '../servizi/sessione.dart';
