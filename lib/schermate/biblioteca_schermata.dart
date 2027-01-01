@@ -1,0 +1,372 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:pdf_nativo/pdf_nativo.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../motore.dart';
+import '../servizi/biblioteca.dart';
+import '../tema.dart';
+import '../widget/dialoghi.dart';
+import 'lettore_schermata.dart';
+
+class BibliotecaSchermata extends StatefulWidget {
+  const BibliotecaSchermata({super.key});
+
+  @override
+  State<BibliotecaSchermata> createState() => _BibliotecaSchermataState();
+}
+
+/// Apre uno o più file (dal selettore, dal trascinamento o dal sistema).
+Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
+  for (final origine in percorsi) {
+    if (!origine.toLowerCase().endsWith('.pdf')) {
+      avviso(context, '${p.basename(origine)}: per ora Codex apre solo i PDF.');
+      continue;
+    }
+    try {
+      final percorso = await Biblioteca.istanza.importa(origine);
+      if (!context.mounted) return;
+      final doc = await apriConPassword(context, percorso);
+      if (doc == null || !context.mounted) continue;
+      Biblioteca.istanza.registra(percorso, titolo: doc.titolo, pagine: doc.misure.length);
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc)));
+    } catch (e) {
+      if (context.mounted) avviso(context, 'Impossibile aprire ${p.basename(origine)}: $e');
+    }
+  }
+}
+
+class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
+  final _b = Biblioteca.istanza;
+  String _filtro = '';
+  bool _soloPreferiti = false;
+  bool _trascinando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _b.addListener(_aggiorna);
+    _b.miniatureAggiornate.addListener(_aggiorna);
+    _b.aggiornaCartella();
+  }
+
+  @override
+  void dispose() {
+    _b.removeListener(_aggiorna);
+    _b.miniatureAggiornate.removeListener(_aggiorna);
+    super.dispose();
+  }
+
+  void _aggiorna() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _scegli() async {
+    final r = await FilePicker.platform.pickFiles(
+      dialogTitle: 'Apri PDF',
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+      allowMultiple: true,
+    );
+    if (r == null || !mounted) return;
+    await apriPercorsi(context, r.files.map((f) => f.path).whereType<String>().toList());
+    _aggiorna();
+  }
+
+  Future<void> _azione(VoceBiblioteca v, String a) async {
+    switch (a) {
+      case 'apri':
+        await apriPercorsi(context, [v.percorso]);
+      case 'preferito':
+        _b.preferito(v, !v.preferito);
+      case 'rinomina':
+        final n = await chiediTesto(context, 'Rinomina', 'Nuovo nome', iniziale: p.basenameWithoutExtension(v.percorso), conferma: 'Rinomina');
+        if (n != null && n.trim().isNotEmpty) {
+          try {
+            await _b.rinomina(v, n.trim());
+          } catch (e) {
+            if (mounted) avviso(context, 'Impossibile rinominare: $e');
+          }
+        }
+      case 'condividi':
+        await SharePlus.instance.share(ShareParams(files: [XFile(v.percorso, mimeType: 'application/pdf')]));
+      case 'togli':
+        await _b.rimuovi(v);
+      case 'elimina':
+        if (await conferma(context, 'Eliminare il file?', '«${v.nomeFile}» verrà eliminato definitivamente.', conferma: 'Elimina', pericoloso: true)) {
+          await _b.rimuovi(v, elimina: true);
+        }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final voci = _b.voci
+        .where((v) => (!_soloPreferiti || v.preferito) && (_filtro.isEmpty || v.titolo.toLowerCase().contains(_filtro) || v.nomeFile.toLowerCase().contains(_filtro)))
+        .toList();
+    final largo = MediaQuery.sizeOf(context).width >= 700;
+    final intestazione = Padding(
+      padding: EdgeInsets.fromLTRB(largo ? 32 : 18, largo ? 28 : 12, largo ? 32 : 18, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Codex', style: tema.textTheme.displayMedium?.copyWith(color: tema.colorScheme.primary)),
+          const Spacer(),
+          _MenuTema(),
+        ]),
+        const SizedBox(height: 2),
+        Text('Lettore ed editor di PDF', style: tema.textTheme.bodySmall),
+        const SizedBox(height: 18),
+        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          FilledButton.icon(onPressed: _scegli, icon: const Icon(Icons.folder_open), label: const Text('Apri PDF')),
+          SizedBox(
+            width: largo ? 280 : double.infinity,
+            child: TextField(
+              decoration: const InputDecoration(hintText: 'Cerca tra i documenti', prefixIcon: Icon(Icons.search, size: 20)),
+              onChanged: (t) => setState(() => _filtro = t.toLowerCase().trim()),
+            ),
+          ),
+          FilterChip(
+            label: const Text('Preferiti'),
+            avatar: Icon(_soloPreferiti ? Icons.star : Icons.star_border, size: 18),
+            selected: _soloPreferiti,
+            showCheckmark: false,
+            onSelected: (v) => setState(() => _soloPreferiti = v),
+          ),
+        ]),
+        const SizedBox(height: 22),
+        Text(_soloPreferiti ? 'PREFERITI' : 'DOCUMENTI RECENTI', style: tema.textTheme.labelSmall),
+      ]),
+    );
+    final griglia = voci.isEmpty
+        ? SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.picture_as_pdf_outlined, size: 64, color: tema.colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
+                  const SizedBox(height: 12),
+                  Text(
+                    _b.voci.isEmpty
+                        ? (Platform.isMacOS || Platform.isWindows ? 'Aprire un PDF o trascinarlo qui.' : 'Aprire un PDF per cominciare.')
+                        : 'Nessun documento corrisponde.',
+                    style: tema.textTheme.bodyMedium?.copyWith(color: tema.colorScheme.onSurfaceVariant),
+                    textAlign: TextAlign.center,
+                  ),
+                ]),
+              ),
+            ),
+          )
+        : SliverPadding(
+            padding: EdgeInsets.fromLTRB(largo ? 32 : 18, 4, largo ? 32 : 18, 32),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: largo ? 190 : 160,
+                mainAxisSpacing: 18,
+                crossAxisSpacing: 18,
+                childAspectRatio: 0.62,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, i) => _Scheda(voce: voci[i], suAzione: (a) => _azione(voci[i], a)),
+                childCount: voci.length,
+              ),
+            ),
+          );
+    Widget corpo = SfondoCodex(
+      child: SafeArea(
+        child: CustomScrollView(slivers: [SliverToBoxAdapter(child: intestazione), griglia]),
+      ),
+    );
+    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+      corpo = DropTarget(
+        onDragEntered: (_) => setState(() => _trascinando = true),
+        onDragExited: (_) => setState(() => _trascinando = false),
+        onDragDone: (d) {
+          setState(() => _trascinando = false);
+          apriPercorsi(context, d.files.map((f) => f.path).toList());
+        },
+        child: Stack(children: [
+          corpo,
+          if (_trascinando)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tema.colorScheme.primary.withValues(alpha: 0.08),
+                    border: Border.all(color: tema.colorScheme.primary, width: 2),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Center(child: Text('Rilasciare per aprire', style: tema.textTheme.titleLarge)),
+                ),
+              ),
+            ),
+        ]),
+      );
+    }
+    return Scaffold(body: corpo);
+  }
+}
+
+class _MenuTema extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final imp = Impostazioni.istanza;
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: imp.tema,
+      builder: (context, modo, _) => PopupMenuButton<ThemeMode>(
+        tooltip: 'Aspetto',
+        icon: Icon(switch (modo) { ThemeMode.dark => Icons.dark_mode_outlined, ThemeMode.light => Icons.light_mode_outlined, _ => Icons.brightness_auto_outlined }),
+        onSelected: (m) => imp.tema.value = m,
+        itemBuilder: (_) => [
+          CheckedPopupMenuItem(value: ThemeMode.system, checked: modo == ThemeMode.system, child: const Text('Come il sistema')),
+          CheckedPopupMenuItem(value: ThemeMode.light, checked: modo == ThemeMode.light, child: const Text('Chiaro')),
+          CheckedPopupMenuItem(value: ThemeMode.dark, checked: modo == ThemeMode.dark, child: const Text('Scuro')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Scheda di un documento con la miniatura della prima pagina.
+class _Scheda extends StatefulWidget {
+  const _Scheda({required this.voce, required this.suAzione});
+  final VoceBiblioteca voce;
+  final void Function(String) suAzione;
+
+  @override
+  State<_Scheda> createState() => _SchedaState();
+}
+
+class _SchedaState extends State<_Scheda> {
+  static Future<void> _catena = Future.value();
+
+  @override
+  void initState() {
+    super.initState();
+    _preparaMiniatura();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Scheda old) {
+    super.didUpdateWidget(old);
+    if (old.voce.percorso != widget.voce.percorso) _preparaMiniatura();
+  }
+
+  /// Le miniature si creano una alla volta, la prima volta che il documento compare.
+  void _preparaMiniatura() {
+    final dest = Biblioteca.istanza.miniatura(widget.voce.percorso);
+    if (File(dest).existsSync()) return;
+    final percorso = widget.voce.percorso;
+    _catena = _catena.then((_) async {
+      if (!mounted || File(dest).existsSync()) return;
+      try {
+        final dati = await File(percorso).readAsBytes();
+        var byte = dati;
+        final pdf = PdfDocumento.apri(dati);
+        if (pdf.sicurezza != null || pdf.ricostruito) byte = pdf.salvaCompleto(senzaCifratura: true);
+        final pg = pdf.pagine();
+        if (pg.isEmpty) return;
+        if (widget.voce.pagine == 0) widget.voce.pagine = pg.length;
+        final n = await DocumentoNativo.apri(byte);
+        final w = 320, h = (320 * pg.first.altezza / pg.first.larghezza).round().clamp(1, 900);
+        final img = await n.disegna(0, w, h);
+        await n.chiudi();
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        if (png != null) {
+          await File(dest).writeAsBytes(png.buffer.asUint8List());
+          Biblioteca.istanza.miniaturaCambiata();
+        }
+      } catch (_) {
+        // documento protetto da password o non leggibile: resta l'icona
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.voce;
+    final tema = Theme.of(context);
+    final mini = File(Biblioteca.istanza.miniatura(v.percorso));
+    final haMini = mini.existsSync();
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => widget.suAzione('apri'),
+        onSecondaryTapDown: (d) => _menu(d.globalPosition),
+        onLongPress: () {
+          final box = context.findRenderObject() as RenderBox;
+          _menu(box.localToGlobal(box.size.center(Offset.zero)));
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Stack(children: [
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 3))],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: haMini
+                        ? Image.file(mini, key: ValueKey('${mini.path}${Biblioteca.istanza.miniatureAggiornate.value}'), fit: BoxFit.cover, alignment: Alignment.topCenter)
+                        : Center(child: Icon(Icons.picture_as_pdf, size: 40, color: tema.colorScheme.primary.withValues(alpha: 0.6))),
+                  ),
+                ),
+                if (v.preferito) const Positioned(right: 6, top: 6, child: Icon(Icons.star, color: Color(0xFFE0A800), size: 20)),
+              ]),
+            ),
+            const SizedBox(height: 8),
+            Text(v.titolo, maxLines: 2, overflow: TextOverflow.ellipsis, style: tema.textTheme.titleSmall),
+            Text(
+              [if (v.pagine > 0) '${v.pagine} pag.', _quando(v.aperto)].join(' · '),
+              style: tema.textTheme.bodySmall,
+              maxLines: 1,
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  String _quando(DateTime d) {
+    final ora = DateTime.now();
+    final diff = ora.difference(d);
+    if (diff.inMinutes < 1) return 'ora';
+    if (diff.inHours < 1) return '${diff.inMinutes} min fa';
+    if (diff.inDays < 1 && ora.day == d.day) return 'oggi';
+    if (diff.inDays < 2) return 'ieri';
+    if (diff.inDays < 7) return '${diff.inDays} giorni fa';
+    return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  }
+
+  Future<void> _menu(Offset pos) async {
+    final v = widget.voce;
+    final r = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        const PopupMenuItem(value: 'apri', child: Text('Apri')),
+        PopupMenuItem(value: 'preferito', child: Text(v.preferito ? 'Togli dai preferiti' : 'Aggiungi ai preferiti')),
+        const PopupMenuItem(value: 'rinomina', child: Text('Rinomina…')),
+        const PopupMenuItem(value: 'condividi', child: Text('Condividi…')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'togli', child: Text('Togli dall\'elenco')),
+        const PopupMenuItem(value: 'elimina', child: Text('Elimina il file…')),
+      ],
+    );
+    if (r != null) widget.suAzione(r);
+  }
+}

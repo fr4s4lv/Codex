@@ -1,0 +1,16 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+*.iml
+.idea/
+.DS_Store
+# piattaforme generate in compilazione da «flutter create»
+/ios/
+/macos/
+/windows/
+/android/
+/linux/
+/web/

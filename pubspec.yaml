@@ -1,0 +1,42 @@
+name: codex
+description: "Codex — lettore, editor e creatore di PDF."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.6
+  file_picker: ^8.1.7
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  desktop_drop: '>=0.4.4 <1.0.0'
+  url_launcher: ^6.3.1
+  share_plus: ^11.0.0
+  apri_file:
+    path: plugins/apri_file
+  pdf_nativo:
+    path: plugins/pdf_nativo
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Cormorant
+      fonts:
+        - asset: assets/fonts/CormorantGaramond.ttf
+        - asset: assets/fonts/CormorantGaramond-Italic.ttf
+          style: italic
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+  assets:
+    - assets/img/

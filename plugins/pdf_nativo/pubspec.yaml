@@ -1,0 +1,25 @@
+name: pdf_nativo
+description: Disegno delle pagine PDF con il motore del sistema (PDFKit su Apple, Windows.Data.Pdf su Windows, PdfRenderer su Android).
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: it.codex.pdf_nativo
+        pluginClass: PdfNativoPlugin
+      ios:
+        pluginClass: PdfNativoPlugin
+      macos:
+        pluginClass: PdfNativoPlugin
+      windows:
+        pluginClass: PdfNativoPluginCApi

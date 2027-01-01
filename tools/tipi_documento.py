@@ -1,0 +1,27 @@
+"""Aggiunge agli Info.plist di iOS e macOS il tipo PDF, così compare «Apri con Codex»
+in File, Finder, Mail, Safari e nel menu Condividi."""
+import plistlib
+import sys
+
+
+def aggiorna(percorso, mac):
+    with open(percorso, 'rb') as f:
+        p = plistlib.load(f)
+    p['CFBundleDocumentTypes'] = [{
+        'CFBundleTypeName': 'Documento PDF',
+        'CFBundleTypeRole': 'Editor',
+        'LSHandlerRank': 'Alternate',
+        'LSItemContentTypes': ['com.adobe.pdf'],
+    }]
+    if not mac:
+        p['UIFileSharingEnabled'] = True
+        p['LSSupportsOpeningDocumentsInPlace'] = True
+        p['UISupportsDocumentBrowser'] = False
+    with open(percorso, 'wb') as f:
+        plistlib.dump(p, f)
+    print('tipo PDF aggiunto a', percorso)
+
+
+if __name__ == '__main__':
+    aggiorna(sys.argv[1], False)
+    aggiorna(sys.argv[2], True)

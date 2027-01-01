@@ -1,0 +1,138 @@
+name: Compila Codex
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Analisi del codice
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Prove del motore PDF
+        run: flutter test
+
+  windows:
+    needs: verifica
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepara la piattaforma Windows
+        shell: bash
+        run: |
+          flutter create --platforms=windows --org it.codex --project-name codex .
+          rm -f test/widget_test.dart
+          sed -i 's/L"codex"/L"Codex"/' windows/runner/main.cpp
+          python tools/finestra/applica.py windows
+          sed -i 's/"FileDescription", "codex"/"FileDescription", "Codex"/; s/"ProductName", "codex"/"ProductName", "Codex"/' windows/runner/Runner.rc
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons -f tools/icone_windows.yaml
+      - run: flutter build windows --release
+      - name: Versione portatile
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Codex-portatile-windows.zip
+      - name: Installatore
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" tools\installatore.iss
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Codex-Windows
+          path: dist/*
+
+  apple:
+    needs: verifica
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepara iOS e macOS
+        run: |
+          flutter create --platforms=ios,macos --org it.codex --project-name codex .
+          rm -f test/widget_test.dart
+          python3 tools/finestra/applica.py macos
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Codex" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Codex" ios/Runner/Info.plist
+          python3 tools/tipi_documento.py ios/Runner/Info.plist macos/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Codex usa la fotocamera per scansionare i documenti.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Codex legge le foto scelte per creare PDF.'" ios/Runner/Info.plist || true
+          sed -i '' 's/PRODUCT_NAME = codex;/PRODUCT_NAME = Codex;/' macos/Runner/Configs/AppInfo.xcconfig
+          for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
+            /usr/libexec/PlistBuddy -c "Set :com.apple.security.app-sandbox false" $f || true
+            /usr/libexec/PlistBuddy -c "Add :com.apple.security.files.user-selected.read-write bool true" $f || true
+            /usr/libexec/PlistBuddy -c "Add :com.apple.security.network.client bool true" $f || true
+          done
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons -f tools/icone_apple.yaml
+      - name: App per Mac
+        run: |
+          flutter build macos --release
+          codesign --force --deep --sign - build/macos/Build/Products/Release/Codex.app
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Codex.app dist/Codex-mac.zip
+      - name: App per iPhone e iPad (non firmata)
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr dist/Codex-ios.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Codex-Apple
+          path: dist/*
+
+  android:
+    needs: verifica
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepara la piattaforma Android
+        run: |
+          flutter create --platforms=android --org it.codex --project-name codex .
+          rm -f test/widget_test.dart
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/codex.jks"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/codex.jks"
+          fi
+          python3 tools/android/prepara.py
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons -f tools/android/icone.yaml
+      - name: Compila l'APK
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }}
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Codex.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Codex-Android
+          path: dist/Codex.apk
