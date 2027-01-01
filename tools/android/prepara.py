@@ -80,7 +80,12 @@ def radice():
     t = open(f, encoding='utf-8').read()
     if 'compileSdk minimo' in t:
         return
-    t = '''// compileSdk minimo per tutti i pacchetti
+    t = '''// l'analisi lint dei pacchetti in compilazione si blocca su alcuni di essi (image_picker): non serve all'app
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+
+// compileSdk minimo per tutti i pacchetti
 subprojects {
     afterEvaluate {
         val android = extensions.findByName("android") ?: return@afterEvaluate

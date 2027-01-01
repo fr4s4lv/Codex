@@ -5,6 +5,7 @@ import 'package:codex/motore.dart';
 import 'package:codex/motore/annotazioni.dart' show Colore;
 import 'package:codex/motore/elementi.dart';
 import 'package:codex/motore/font/truetype.dart';
+import 'package:codex/motore/immagini.dart';
 import 'package:codex/motore/impaginatore.dart';
 import 'package:codex/motore/modifica_testo.dart';
 import 'package:flutter_test/flutter_test.dart';

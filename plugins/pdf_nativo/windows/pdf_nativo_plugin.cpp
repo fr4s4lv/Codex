@@ -5,6 +5,7 @@
 #include "include/pdf_nativo/pdf_nativo_plugin_c_api.h"
 
 #include <windows.h>
+#include <objbase.h>
 #include <commdlg.h>
 
 #include <flutter/method_channel.h>
