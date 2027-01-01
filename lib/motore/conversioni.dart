@@ -526,7 +526,7 @@ List<Blocco> blocchiDaRtf(String rtf) {
         i++;
         continue;
       }
-      final m = RegExp(r'^([a-zA-Z]+)(-?\d+)? ?').matchAsPrefix(rtf, i);
+      final m = RegExp(r'([a-zA-Z]+)(-?\d+)? ?').matchAsPrefix(rtf, i);
       if (m == null) {
         i++;
         continue;
