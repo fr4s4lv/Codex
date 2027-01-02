@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../motore.dart';
 import '../motore/annotazioni.dart';
+import '../motore/immagini.dart';
 import '../motore/moduli.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/sessione.dart';
