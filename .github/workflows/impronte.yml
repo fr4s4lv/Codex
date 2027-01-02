@@ -23,4 +23,4 @@ jobs:
           git config user.email "frasalv@msn.com"
           git add assets/impronte/caratteri.bin
           git commit -m "Archivio delle impronte dei caratteri" || echo "niente di nuovo"
-          git push
+          git pull --rebase && git push

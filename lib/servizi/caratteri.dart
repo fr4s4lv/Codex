@@ -81,8 +81,9 @@ class VoceCarattere {
     'Lt': 'Light', 'Md': 'Medium', 'Med': 'Medium', 'Blk': 'Black', 'Hv': 'Heavy', 'Cn': 'Condensed', 'Cond': 'Condensed', 'Ext': 'Extended', 'Obl': 'Oblique',
     'Premr': 'Premier', 'Std': 'Std', 'Bk': 'Book',
   };
-  String sciogli(String s) => spazia(s).split(' ').map((w) => abbreviazioni[w] ?? w).join(' ');
-  final f = sciogli(famiglia), st = sciogli(stile);
+  const nelNome = {'Premr': 'Premier', 'Std': 'Std'};
+  String sciogli(String s, Map<String, String> m) => spazia(s).split(' ').map((w) => m[w] ?? w).join(' ');
+  final f = sciogli(famiglia, nelNome), st = sciogli(stile, abbreviazioni);
   return (f.isEmpty ? nomeBase : f, st);
 }
 
