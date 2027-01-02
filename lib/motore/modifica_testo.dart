@@ -31,11 +31,15 @@ class StileCarattere {
   final bool grassetto, corsivo;
   final double dimensione;
   final Colore colore;
-  const StileCarattere({this.font, this.risorsa, this.famiglia = 'Helvetica', this.grassetto = false, this.corsivo = false, this.dimensione = 12, this.colore = Colore.nero});
 
-  StileCarattere con({String? famiglia, bool? grassetto, bool? corsivo, double? dimensione, Colore? colore, bool tieniFont = false}) {
-    final cambiaFont = famiglia != null || grassetto != null || corsivo != null;
+  /// Carattere scelto per nome (dalla raccolta dei caratteri installati o scaricati), se diverso dall'originale.
+  final String? nomeDesiderato;
+  const StileCarattere({this.font, this.risorsa, this.famiglia = 'Helvetica', this.grassetto = false, this.corsivo = false, this.dimensione = 12, this.colore = Colore.nero, this.nomeDesiderato});
+
+  StileCarattere con({String? famiglia, bool? grassetto, bool? corsivo, double? dimensione, Colore? colore, bool tieniFont = false, String? nomeDesiderato}) {
+    final cambiaFont = famiglia != null || grassetto != null || corsivo != null || nomeDesiderato != null;
     return StileCarattere(
+      nomeDesiderato: nomeDesiderato ?? (famiglia != null ? null : this.nomeDesiderato),
       font: cambiaFont && !tieniFont ? null : font,
       risorsa: cambiaFont && !tieniFont ? null : risorsa,
       famiglia: famiglia ?? this.famiglia,
@@ -47,7 +51,7 @@ class StileCarattere {
   }
 
   bool stessoAspetto(StileCarattere o) =>
-      identical(font, o.font) && risorsa == o.risorsa && famiglia == o.famiglia && grassetto == o.grassetto && corsivo == o.corsivo && (dimensione - o.dimensione).abs() < 0.01 && colore.argb == o.colore.argb;
+      identical(font, o.font) && risorsa == o.risorsa && nomeDesiderato == o.nomeDesiderato && famiglia == o.famiglia && grassetto == o.grassetto && corsivo == o.corsivo && (dimensione - o.dimensione).abs() < 0.01 && colore.argb == o.colore.argb;
 }
 
 /// Impostazioni del paragrafo nella scrittura del testo.
@@ -502,7 +506,7 @@ extension ModificaTesto on PdfDocumento {
     final fontRisorse = <String, _FontScelto>{};
     final risorsePagina = dizionario(p.risorse['Font']);
     // font per ogni stile
-    String chiave(StileCarattere s) => '${s.risorsa ?? ''}|${s.famiglia}|${s.grassetto}|${s.corsivo}';
+    String chiave(StileCarattere s) => '${s.risorsa ?? ''}|${s.nomeDesiderato ?? ''}|${s.famiglia}|${s.grassetto}|${s.corsivo}';
     final testoPerChiave = <String, StringBuffer>{};
     for (var i = 0; i < testo.length; i++) {
       final s = i < stili.length ? stili[i] : (stili.isEmpty ? const StileCarattere() : stili.last);
@@ -515,7 +519,7 @@ extension ModificaTesto on PdfDocumento {
       final tutti = '${testoPerChiave[k]?.toString() ?? ''}${op.elenco != null ? '•0123456789.' : ''}';
       _FontScelto? f;
       // 1. il font originale, se ha tutti i caratteri e la risorsa è nella pagina
-      if (s.font != null && s.risorsa != null && risorsePagina?[s.risorsa!] != null && s.font!.codificaTesto(tutti.replaceAll('\n', '')) != null) {
+      if (s.nomeDesiderato == null && s.font != null && s.risorsa != null && risorsePagina?[s.risorsa!] != null && s.font!.codificaTesto(tutti.replaceAll('\n', '')) != null) {
         final pf = s.font!;
         f = _FontScelto(s.risorsa!, (x) => pf.codificaTesto(x) ?? Uint8List(0), (x, d) {
           final by = pf.codificaTesto(x);
@@ -527,20 +531,33 @@ extension ModificaTesto on PdfDocumento {
           return w * d / 1000;
         });
       }
-      // 2. uno dei font standard
-      if (f == null && scrivibileInWinAnsi(tutti)) {
+      // 2. il carattere scelto per nome
+      if (f == null && s.nomeDesiderato != null) {
+        final tt = incorporabili?.call(s, tutti);
+        if (tt != null) {
+          final rif = incorporaFont(this, tt, tutti);
+          final r = p.aggiungiRisorsa('Font', rif, prefisso: 'CxF');
+          final vero = tt.peso >= 600 || tt.stile.toLowerCase().contains('bold');
+          final veroCorsivo = tt.corsivo || tt.angoloCorsivo != 0;
+          f = _FontScelto(r, (x) => codificaIdentita(tt, x), (x, d) => tt.larghezzaTesto(x, d), fintoGrassetto: s.grassetto && !vero, fintoCorsivo: s.corsivo && !veroCorsivo);
+        }
+      }
+      // 3. uno dei font standard (se il font originale non ha un nome riconoscibile fra quelli installati)
+      if (f == null && scrivibileInWinAnsi(tutti) && (s.font == null || incorporabili?.call(s, tutti) == null)) {
         final nome = nomeStandard(s.famiglia, grassetto: s.grassetto, corsivo: s.corsivo);
         final r = p.aggiungiRisorsa('Font', PdfDizionario({'Type': const PdfNome('Font'), 'Subtype': const PdfNome('Type1'), 'BaseFont': PdfNome(nome), 'Encoding': const PdfNome('WinAnsiEncoding')}),
             prefisso: 'CxF');
         f = _FontScelto(r, (x) => codificaInWinAnsi(x), (x, d) => larghezzaStandard(nome, x, d));
       }
-      // 3. un font TrueType incorporato
+      // 4. il carattere installato più simile all'originale, incorporato
       if (f == null) {
         final tt = incorporabili?.call(s, tutti);
         if (tt != null) {
           final rif = incorporaFont(this, tt, tutti);
           final r = p.aggiungiRisorsa('Font', rif, prefisso: 'CxF');
-          f = _FontScelto(r, (x) => codificaIdentita(tt, x), (x, d) => tt.larghezzaTesto(x, d), fintoGrassetto: s.grassetto, fintoCorsivo: s.corsivo);
+          final vero = tt.peso >= 600 || tt.stile.toLowerCase().contains('bold');
+          final veroCorsivo = tt.corsivo || tt.angoloCorsivo != 0;
+          f = _FontScelto(r, (x) => codificaIdentita(tt, x), (x, d) => tt.larghezzaTesto(x, d), fintoGrassetto: s.grassetto && !vero, fintoCorsivo: s.corsivo && !veroCorsivo);
         } else {
           final nome = nomeStandard(s.famiglia, grassetto: s.grassetto, corsivo: s.corsivo);
           final r = p.aggiungiRisorsa('Font', PdfDizionario({'Type': const PdfNome('Font'), 'Subtype': const PdfNome('Type1'), 'BaseFont': PdfNome(nome), 'Encoding': const PdfNome('WinAnsiEncoding')}),

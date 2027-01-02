@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 
 import '../motore/font/truetype.dart';
+import '../motore/modifica_testo.dart';
+import 'caratteri.dart';
 
 /// Font TrueType dell'app, incorporati nei PDF quando il testo ha caratteri che i font standard non hanno.
 class FontApp {
