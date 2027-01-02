@@ -8,6 +8,7 @@ import '../motore/annotazioni.dart';
 import '../motore/moduli.dart';
 import '../servizi/biblioteca.dart';
 import '../servizi/sessione.dart';
+import '../widget/firma.dart' show pngFirmaColorata;
 import '../widget/vista_pagine.dart';
 
 enum StrumentoCompila { campi, testo, spunta, croce, punto, data, firma, iniziali }
@@ -159,8 +160,9 @@ class GestoreCompila extends GestoreInterazione {
 
   /// Mette una firma salvata centrata nel punto (o dentro il campo firma, se c'è).
   Future<void> mettiFirma(int pagina, double x, double y, Map<String, dynamic> f, {WidgetCampo? campo}) async {
+    final png = f['png'] != null ? await pngFirmaColorata(f) : null;
     final tratti = [
-      for (final t in (f['tratti'] as List))
+      for (final t in (f['tratti'] as List? ?? const []))
         [for (final q in (t as List)) ...[((q as List)[0] as num).toDouble(), (q[1] as num).toDouble()]]
     ];
     final pt = [
@@ -181,6 +183,14 @@ class GestoreCompila extends GestoreInterazione {
       final w = iniziali ? 60.0 : 150.0;
       final h = w / proporzione;
       r = Rettangolo(x - w / 2, y - h / 2, x + w / 2, y + h / 2);
+    }
+    if (png != null) {
+      await _esegui(iniziali ? 'Iniziali' : 'Firma', () {
+        final im = doc.pdf.immaginePng(png);
+        if (im == null) return;
+        doc.pdf.aggiungiTimbroImmagine(pagina, r, im.rif, autore: Impostazioni.istanza.autore.value, soggetto: iniziali ? 'Iniziali' : 'Firma');
+      });
+      return;
     }
     await _esegui(iniziali ? 'Iniziali' : 'Firma', () => doc.pdf.aggiungiTimbroTratti(pagina, r, pt,
         colore: Colore.argb((f['colore'] as int?) ?? 0xFF10204A), spessore: ((f['spessore'] as num?) ?? 1.6).toDouble(), autore: Impostazioni.istanza.autore.value, soggetto: iniziali ? 'Iniziali' : 'Firma'));

@@ -23,6 +23,7 @@ class Sincronizzazione {
       'data': DateTime.now().toUtc().toIso8601String(),
       'autore': imp.autore.value,
       'firme': imp.firme.value,
+      'firmeEliminate': imp.firmeEliminate.value,
       'stili': imp.stiliStrumenti.value,
       'id': [for (final v in id) v.dati],
       'azioni': [for (final f in azioni.where((f) => !f.predefinito)) f.json],
@@ -34,16 +35,32 @@ class Sincronizzazione {
     if (j['codex'] == null) throw const FormatException('Non è un pacchetto di Codex');
     final imp = Impostazioni.istanza;
     var nuove = 0;
-    final firme = [...imp.firme.value];
+    // firme: unione per identificativo; vince la versione modificata per ultima; le eliminate restano eliminate
+    final eliminate = {...imp.firmeEliminate.value, for (final x in (j['firmeEliminate'] as List? ?? const [])) '$x'};
+    if (eliminate.length != imp.firmeEliminate.value.length) imp.firmeEliminate.value = eliminate.toList();
+    final firme = [for (final f in imp.firme.value) if (!eliminate.contains(f['id'])) f];
+    var firmeCambiate = firme.length != imp.firme.value.length;
     final note = {for (final f in firme) jsonEncode(f)};
     for (final f in (j['firme'] as List? ?? const [])) {
       final m = Map<String, dynamic>.from(f as Map);
-      if (note.add(jsonEncode(m))) {
+      final id = m['id'];
+      if (id != null && eliminate.contains(id)) continue;
+      final i = id == null ? -1 : firme.indexWhere((x) => x['id'] == id);
+      if (i >= 0) {
+        final loro = DateTime.tryParse(m['modificato'] as String? ?? '') ?? DateTime(2000);
+        final nostra = DateTime.tryParse(firme[i]['modificato'] as String? ?? '') ?? DateTime(2000);
+        if (loro.isAfter(nostra)) {
+          firme[i] = m;
+          firmeCambiate = true;
+          nuove++;
+        }
+      } else if (note.add(jsonEncode(m))) {
         firme.add(m);
+        firmeCambiate = true;
         nuove++;
       }
     }
-    if (firme.length != imp.firme.value.length) imp.firme.value = firme;
+    if (firmeCambiate) imp.firme.value = firme;
     final stili = Map<String, dynamic>.from((j['stili'] as Map?) ?? const {});
     if (stili.isNotEmpty) {
       final unione = {...stili, ...imp.stiliStrumenti.value};

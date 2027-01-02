@@ -13,6 +13,7 @@ import '../servizi/biblioteca.dart';
 import '../servizi/id_digitali.dart';
 import '../servizi/sessione.dart';
 import 'dialoghi.dart';
+import 'firma.dart' show firmeDi, pngFirmaColorata;
 
 String _data(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -500,7 +501,7 @@ Future<void> firmaConCertificato(BuildContext context, DocumentoAperto doc, int 
   final (_, id) = scelto;
   final motivo = TextEditingController(text: 'Approvo il documento');
   final luogo = TextEditingController(), contatto = TextEditingController(text: id.certificato.email ?? '');
-  final firme = Impostazioni.istanza.firme.value.where((f) => f['tipo'] == 'firma').toList();
+  final firme = firmeDi('firma');
   var conDisegno = firme.isNotEmpty;
   var visibile = riquadro != null;
   final ok = await showDialog<bool>(
@@ -517,7 +518,7 @@ Future<void> firmaConCertificato(BuildContext context, DocumentoAperto doc, int 
               TextField(controller: contatto, decoration: const InputDecoration(labelText: 'Recapito')),
               if (riquadro != null) SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Firma visibile sulla pagina'), value: visibile, onChanged: (v) => agg(() => visibile = v)),
               if (visibile && firme.isNotEmpty)
-                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Mostrare la firma disegnata'), value: conDisegno, onChanged: (v) => agg(() => conDisegno = v)),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Mostrare la firma predefinita'), value: conDisegno, onChanged: (v) => agg(() => conDisegno = v)),
               const SizedBox(height: 8),
               Text(
                 doc.modificato ? 'Il documento sarà firmato con le modifiche attuali e salvato subito.' : 'Il documento sarà firmato e salvato subito.',
@@ -535,10 +536,18 @@ Future<void> firmaConCertificato(BuildContext context, DocumentoAperto doc, int 
   );
   if (ok != true || !context.mounted) return;
   List<List<(double, double)>>? tratti;
+  Uint8List? png;
+  var proporzione = 3.0;
   if (visibile && conDisegno && firme.isNotEmpty) {
-    tratti = [
-      for (final t in (firme.first['tratti'] as List)) [for (final p in (t as List)) (((p as List)[0] as num).toDouble(), (p[1] as num).toDouble())]
-    ];
+    final f = firme.first; // la predefinita
+    proporzione = ((f['proporzione'] as num?) ?? 3).toDouble();
+    if (f['png'] != null) {
+      png = await pngFirmaColorata(f);
+    } else {
+      tratti = [
+        for (final t in (f['tratti'] as List)) [for (final p in (t as List)) (((p as List)[0] as num).toDouble(), (p[1] as num).toDouble())]
+      ];
+    }
   }
   final aspetto = AspettoFirma(
     pagina: pagina,
@@ -547,6 +556,8 @@ Future<void> firmaConCertificato(BuildContext context, DocumentoAperto doc, int 
     luogo: luogo.text.trim(),
     contatto: contatto.text.trim(),
     tratti: tratti,
+    png: png,
+    proporzione: proporzione,
   );
   try {
     await conAttesa(context, 'Firma in corso…', () async {

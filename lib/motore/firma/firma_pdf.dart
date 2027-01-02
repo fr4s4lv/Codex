@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart' as h;
 
 import '../documento.dart';
 import '../font/testo_standard.dart';
+import '../immagini.dart';
 import '../lessico.dart' show cerca;
 import '../moduli.dart';
 import '../oggetti.dart';
@@ -25,7 +26,9 @@ class AspettoFirma {
   final Rettangolo? riquadro; // null = firma invisibile
   final String? motivo, luogo, contatto;
   final List<List<(double, double)>>? tratti; // firma disegnata (0..1, y verso il basso)
-  const AspettoFirma({this.pagina = 0, this.riquadro, this.motivo, this.luogo, this.contatto, this.tratti});
+  final Uint8List? png; // firma scritta o da foto (con trasparenza)
+  final double proporzione;
+  const AspettoFirma({this.pagina = 0, this.riquadro, this.motivo, this.luogo, this.contatto, this.tratti, this.png, this.proporzione = 3});
 }
 
 Uint8List _cms(IdDigitale id, List<int> impronta, DateTime quando) {
@@ -163,7 +166,21 @@ extension FirmaPdf on PdfDocumento {
     final w = rot % 180 == 0 ? r.larghezza : r.altezza, hh = rot % 180 == 0 ? r.altezza : r.larghezza;
     final b = StringBuffer();
     var x0 = 4.0;
-    if (a.tratti != null && a.tratti!.isNotEmpty) {
+    PdfRif? imgRif;
+    if (a.png != null) {
+      final im = immaginePng(a.png!);
+      if (im != null) {
+        imgRif = im.rif;
+        final lw = w * 0.45;
+        var iw = lw - 8, ih = iw / a.proporzione;
+        if (ih > hh - 8) {
+          ih = hh - 8;
+          iw = ih * a.proporzione;
+        }
+        b.write('q ${formatoNumero(iw)} 0 0 ${formatoNumero(ih)} ${formatoNumero(4 + (lw - 8 - iw) / 2)} ${formatoNumero((hh - ih) / 2)} cm /Im Do Q ');
+        x0 = lw + 4;
+      }
+    } else if (a.tratti != null && a.tratti!.isNotEmpty) {
       final lw = w * 0.45;
       b.write('0.06 0.12 0.29 RG 1.4 w 1 J 1 j ');
       for (final t in a.tratti!) {
@@ -203,7 +220,8 @@ extension FirmaPdf on PdfDocumento {
         'Font': PdfDizionario({
           'F': PdfDizionario({'Type': const PdfNome('Font'), 'Subtype': const PdfNome('Type1'), 'BaseFont': const PdfNome('Helvetica'), 'Encoding': const PdfNome('WinAnsiEncoding')}),
           'FB': PdfDizionario({'Type': const PdfNome('Font'), 'Subtype': const PdfNome('Type1'), 'BaseFont': const PdfNome('Helvetica-Bold'), 'Encoding': const PdfNome('WinAnsiEncoding')}),
-        })
+        }),
+        if (imgRif != null) 'XObject': PdfDizionario({'Im': imgRif}),
       }),
     });
     if (rot != 0) diz['Matrix'] = PdfArray.numeri(switch (rot) { 90 => [0, 1, -1, 0, hh, 0], 180 => [-1, 0, 0, -1, w, hh], _ => [0, -1, 1, 0, 0, w] });

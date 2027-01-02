@@ -45,3 +45,4 @@ flutter:
         - asset: assets/fonts/Inter.ttf
   assets:
     - assets/img/
+    - assets/caratteri_firma/

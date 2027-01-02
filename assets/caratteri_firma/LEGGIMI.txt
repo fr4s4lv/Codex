@@ -1,0 +1,4 @@
+Caratteri calligrafici per le firme scritte con la tastiera.
+Si scaricano da Google Fonts durante la compilazione (tools/scarica_caratteri.py).
+Sono tutti a licenza libera (SIL Open Font License o Apache 2.0): si possono usare,
+incorporare nei PDF e ridistribuire con l'app.
