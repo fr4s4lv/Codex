@@ -17,6 +17,8 @@ jobs:
       - run: flutter --version
       - run: python3 tools/scarica_caratteri.py || python tools/scarica_caratteri.py
         shell: bash
+      - run: python3 tools/scarica_dizionario.py || python tools/scarica_dizionario.py
+        shell: bash
       - run: flutter pub get
       - name: Analisi del codice
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -41,6 +43,8 @@ jobs:
           python tools/finestra/applica.py windows
           sed -i 's/"FileDescription", "codex"/"FileDescription", "Codex"/; s/"ProductName", "codex"/"ProductName", "Codex"/' windows/runner/Runner.rc
       - run: python3 tools/scarica_caratteri.py || python tools/scarica_caratteri.py
+        shell: bash
+      - run: python3 tools/scarica_dizionario.py || python tools/scarica_dizionario.py
         shell: bash
       - run: flutter pub get
       - run: dart run flutter_launcher_icons -f tools/icone_windows.yaml
@@ -86,6 +90,8 @@ jobs:
             /usr/libexec/PlistBuddy -c "Add :com.apple.security.network.client bool true" $f || true
           done
       - run: python3 tools/scarica_caratteri.py || python tools/scarica_caratteri.py
+        shell: bash
+      - run: python3 tools/scarica_dizionario.py || python tools/scarica_dizionario.py
         shell: bash
       - run: flutter pub get
       - run: dart run flutter_launcher_icons -f tools/icone_apple.yaml
@@ -134,6 +140,8 @@ jobs:
           fi
           python3 tools/android/prepara.py
       - run: python3 tools/scarica_caratteri.py || python tools/scarica_caratteri.py
+        shell: bash
+      - run: python3 tools/scarica_dizionario.py || python tools/scarica_dizionario.py
         shell: bash
       - run: flutter pub get
       - run: dart run flutter_launcher_icons -f tools/android/icone.yaml

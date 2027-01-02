@@ -1,0 +1,1 @@
+Dizionario italiano per il controllo ortografico (it.txt.gz), preparato durante la compilazione da tools/scarica_dizionario.py (elenco di frequenza delle parole, licenza CC BY-SA 4.0, github.com/hermitdave/FrequencyWords).

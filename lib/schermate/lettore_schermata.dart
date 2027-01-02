@@ -43,6 +43,7 @@ import '../widget/tavolozza.dart';
 import '../widget/vista_pagine.dart';
 import '../widget/libro.dart';
 import '../widget/riquadri.dart';
+import '../widget/riconosci_carattere.dart';
 
 enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti, firme }
 
@@ -81,7 +82,15 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     scegliDaElenco: _scegliDaElenco,
   );
 
-  late final GestoreModifica _modifica = GestoreModifica(doc: doc, aggiungiImmagine: _aggiungiImmagine, nuovoCollegamento: _nuovoCollegamento);
+  late final GestoreModifica _modifica = GestoreModifica(
+    doc: doc,
+    aggiungiImmagine: _aggiungiImmagine,
+    nuovoCollegamento: _nuovoCollegamento,
+    riconosciCarattere: (p, r) => riconosciCarattere(context, doc, p, r),
+    preparaScansione: (b) => preparaScansione(doc, b),
+    paginaCorrente: () => _controllo.paginaCorrente,
+    avviso: (t) => avviso(context, t),
+  );
   late final GestorePreparaModulo _prepara = GestorePreparaModulo(doc: doc, chiediGruppo: _chiediGruppo, suProprieta: (c) => proprietaCampo(context, doc, c));
   late final GestoreRedazione _redazione = GestoreRedazione(doc: doc, suFirma: (p, r, c) => firmaConCertificato(context, doc, p, r, campo: c));
 
@@ -377,7 +386,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
 
   Future<void> _trovaSostituisci() async {
     final trova = TextEditingController(), sost = TextEditingController();
-    var maiuscole = false;
+    var maiuscole = false, parole = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -390,6 +399,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
               const SizedBox(height: 10),
               TextField(controller: sost, decoration: const InputDecoration(labelText: 'Sostituisci con')),
               CheckboxListTile(contentPadding: EdgeInsets.zero, value: maiuscole, onChanged: (v) => agg(() => maiuscole = v ?? false), title: const Text('Maiuscole e minuscole')),
+              CheckboxListTile(contentPadding: EdgeInsets.zero, value: parole, onChanged: (v) => agg(() => parole = v ?? false), title: const Text('Solo parole intere')),
+              Text('Carattere, dimensione e colore del testo sostituito restano quelli originali; le maiuscole seguono la parola trovata.', style: Theme.of(ctx).textTheme.bodySmall),
             ]),
           ),
           actions: [
@@ -401,31 +412,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
     );
     if (ok != true || trova.text.isEmpty) return;
     final cerca = trova.text, nuovo = sost.text;
-    var quante = 0;
-    await doc.modifica('Trova e sostituisci', () {
-      for (var p = 0; p < doc.misure.length; p++) {
-        final t = doc.pdf.pagine()[p];
-        final testo = EstrattoreTesto(doc.pdf).estrai(t);
-        final re = RegExp(RegExp.escape(cerca), caseSensitive: maiuscole);
-        for (final b in blocchiTesto(testo, p)) {
-          if (!b.modificabile || !re.hasMatch(b.testo)) continue;
-          final out = StringBuffer();
-          final stili = <StileCarattere>[];
-          var i = 0;
-          for (final m in re.allMatches(b.testo)) {
-            out.write(b.testo.substring(i, m.start));
-            stili.addAll(b.stili.sublist(i, m.start));
-            out.write(nuovo);
-            stili.addAll(List.filled(nuovo.length, b.stili[m.start]));
-            i = m.end;
-            quante++;
-          }
-          out.write(b.testo.substring(i));
-          stili.addAll(b.stili.sublist(i));
-          doc.pdf.sostituisciBlocco(b, testo, out.toString(), stili, incorporabili: FontApp.per);
-        }
-      }
-    });
+    final quante = await doc.modifica('Trova e sostituisci',
+        () => doc.pdf.sostituisciTesto(cerca, nuovo, (p) => EstrattoreTesto(doc.pdf).estrai(doc.pdf.pagine()[p]), maiuscole: maiuscole, paroleIntere: parole, incorporabili: FontApp.per));
     if (mounted) avviso(context, quante == 0 ? 'Nessuna occorrenza' : 'Sostituite $quante occorrenze');
   }
 
@@ -805,8 +793,8 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
       return Positioned(
         left: rect.left - 4,
         top: math.max(0, rect.top - 52),
-        width: math.max(rect.width + 8, 420),
-        child: EditorTesto(key: ValueKey(b?.riquadro.toString() ?? 'nuovo'), gestore: _modifica, modifica: im, scala: m.scalaMedia),
+        width: math.max(rect.width + 8, 380),
+        child: EditorTesto(key: ValueKey(b?.riquadro.toString() ?? 'nuovo'), gestore: _modifica, modifica: im, scala: m.scalaMedia, larghezza: rect.width + 8),
       );
     }
     final a = _compila.attivo;
@@ -972,6 +960,7 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
         suSostituisciImmagine: _sostituisciImmagine,
         suRitaglia: _ritagliaImmagine,
         suStileTracciato: _stileTracciato,
+        suCaratteri: () => caratteriDelDocumento(context, doc),
       );
     }
     if (_modalita == Modalita.prepara) {

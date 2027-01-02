@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../strumenti/commenti.dart';
+import '../motore/annotazioni.dart' show Colore;
 import '../motore/elementi.dart';
 import '../strumenti/compila.dart';
 import '../strumenti/modifica.dart';
@@ -297,10 +298,48 @@ class TavolozzaCompila extends StatelessWidget {
 }
 
 class TavolozzaModifica extends StatelessWidget {
-  const TavolozzaModifica({super.key, required this.gestore, required this.suTrovaSostituisci, required this.suSostituisciImmagine, required this.suRitaglia, required this.suStileTracciato});
+  const TavolozzaModifica({
+    super.key,
+    required this.gestore,
+    required this.suTrovaSostituisci,
+    required this.suSostituisciImmagine,
+    required this.suRitaglia,
+    required this.suStileTracciato,
+    required this.suCaratteri,
+  });
   final GestoreModifica gestore;
   final VoidCallback suTrovaSostituisci;
-  final VoidCallback suSostituisciImmagine, suRitaglia, suStileTracciato;
+  final VoidCallback suSostituisciImmagine, suRitaglia, suStileTracciato, suCaratteri;
+
+  static const _colori = [null, 0xFF000000, 0xFF666666, 0xFFFFFFFF, 0xFFD9261C, 0xFFE8701A, 0xFFF2C12E, 0xFF0F8A4F, 0xFF1E6FD9, 0xFF6A1B9A];
+
+  Widget _sceltaColore(BuildContext context, String t, IconData icona, Colore? attuale, ValueChanged<Colore?> f) => PopupMenuButton<int>(
+        tooltip: t,
+        onSelected: (c) => f(c == 0 ? null : Colore.argb(c)),
+        itemBuilder: (_) => [
+          for (final c in _colori)
+            PopupMenuItem(
+              value: c ?? 0,
+              child: Row(children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(color: c == null ? null : Color(c), border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(4)),
+                  child: c == null ? const Icon(Icons.block, size: 16, color: Colors.red) : null,
+                ),
+                const SizedBox(width: 10),
+                Text(c == null ? 'Nessuno' : '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}'),
+              ]),
+            ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Stack(alignment: Alignment.bottomCenter, children: [
+            Icon(icona, size: 21),
+            Container(width: 18, height: 3, color: attuale == null ? Colors.transparent : Color(attuale.argb)),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -309,26 +348,79 @@ class TavolozzaModifica extends StatelessWidget {
       builder: (context, _) {
         final t = gestore.strumento;
         final e = gestore.elementoScelto, b = gestore.bloccoScelto;
+        final multi = gestore.selezioneMultipla;
         final immagine = e != null && (e.tipo == TipoElemento.immagine || e.tipo == TipoElemento.immagineInLinea || e.tipo == TipoElemento.modulo);
+        final tema = Theme.of(context);
         return Material(
-          color: Theme.of(context).colorScheme.surface,
+          color: tema.colorScheme.surface,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(children: [
-              for (final k in StrumentoModifica.values)
-                IconButton(
-                  tooltip: nomiModifica[k],
-                  isSelected: t == k,
-                  style: IconButton.styleFrom(backgroundColor: t == k ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14) : null),
-                  icon: Icon(iconeModifica[k], size: 21),
-                  onPressed: () => gestore.scegli(k),
-                ),
+              for (final k in StrumentoModifica.values) _bottoneStrumento(context, scelto: t == k, icona: iconeModifica[k]!, tooltip: nomiModifica[k]!, suPremi: () => gestore.scegli(k)),
               _separatore(),
-              TextButton.icon(onPressed: suTrovaSostituisci, icon: const Icon(Icons.find_replace, size: 20), label: const Text('Trova e sostituisci')),
+              if (t == StrumentoModifica.forma) ...[
+                for (final f in nomiForme.entries)
+                  _bottoneStrumento(context, scelto: gestore.forma == f.key, icona: f.value.$2, tooltip: f.value.$1, suPremi: () {
+                    gestore.forma = f.key;
+                    gestore.aggiornaOpzioni();
+                  }),
+                _sceltaColore(context, 'Colore del contorno', Icons.border_color_outlined, gestore.coloreTratto, (c) {
+                  gestore.coloreTratto = c;
+                  gestore.aggiornaOpzioni();
+                }),
+                _sceltaColore(context, 'Colore del riempimento', Icons.format_color_fill, gestore.coloreRiempimento, (c) {
+                  gestore.coloreRiempimento = c;
+                  gestore.aggiornaOpzioni();
+                }),
+                PopupMenuButton<double>(
+                  tooltip: 'Spessore del contorno',
+                  onSelected: (v) {
+                    gestore.spessoreForma = v;
+                    gestore.aggiornaOpzioni();
+                  },
+                  itemBuilder: (_) => [for (final v in const [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]) CheckedPopupMenuItem(value: v, checked: gestore.spessoreForma == v, child: Text('$v pt'))],
+                  child: Padding(padding: const EdgeInsets.all(8), child: Row(children: [const Icon(Icons.line_weight, size: 21), Text(' ${gestore.spessoreForma}')])),
+                ),
+                _bottoneStrumento(context, scelto: gestore.tratteggio, icona: Icons.more_horiz, tooltip: 'Tratteggio', suPremi: () {
+                  gestore.tratteggio = !gestore.tratteggio;
+                  gestore.aggiornaOpzioni();
+                }),
+                _separatore(),
+              ],
+              if (multi) ...[
+                Text('${gestore.quantiScelti} scelti', style: tema.textTheme.labelLarge),
+                PopupMenuButton<Allinea>(
+                  tooltip: 'Allinea',
+                  onSelected: gestore.allinea,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: Allinea.sinistra, child: ListTile(leading: Icon(Icons.align_horizontal_left), title: Text('A sinistra'))),
+                    PopupMenuItem(value: Allinea.centroOrizzontale, child: ListTile(leading: Icon(Icons.align_horizontal_center), title: Text('Al centro (orizzontale)'))),
+                    PopupMenuItem(value: Allinea.destra, child: ListTile(leading: Icon(Icons.align_horizontal_right), title: Text('A destra'))),
+                    PopupMenuItem(value: Allinea.alto, child: ListTile(leading: Icon(Icons.align_vertical_top), title: Text('In alto'))),
+                    PopupMenuItem(value: Allinea.centroVerticale, child: ListTile(leading: Icon(Icons.align_vertical_center), title: Text('Al centro (verticale)'))),
+                    PopupMenuItem(value: Allinea.basso, child: ListTile(leading: Icon(Icons.align_vertical_bottom), title: Text('In basso'))),
+                  ],
+                  child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.align_horizontal_left, size: 21)),
+                ),
+                if (gestore.quantiScelti >= 3) ...[
+                  IconButton(tooltip: 'Distribuisci in orizzontale', icon: const Icon(Icons.horizontal_distribute), onPressed: () => gestore.distribuisci(orizzontale: true)),
+                  IconButton(tooltip: 'Distribuisci in verticale', icon: const Icon(Icons.vertical_distribute), onPressed: () => gestore.distribuisci(orizzontale: false)),
+                ],
+                if (gestore.elementiScelti.length > 1 && gestore.blocchiScelti.isEmpty) IconButton(tooltip: 'Raggruppa (Ctrl+G)', icon: const Icon(Icons.group_work_outlined), onPressed: gestore.raggruppa),
+                _separatore(),
+              ],
+              if (gestore.puoSeparare) IconButton(tooltip: 'Separa il gruppo (Ctrl+Maiusc+G)', icon: const Icon(Icons.workspaces_outlined), onPressed: gestore.separa),
+              if (gestore.haSelezione) ...[
+                IconButton(tooltip: 'Copia', icon: const Icon(Icons.copy), onPressed: gestore.copia),
+                IconButton(tooltip: 'Taglia', icon: const Icon(Icons.content_cut), onPressed: gestore.taglia),
+                IconButton(tooltip: 'Duplica', icon: const Icon(Icons.control_point_duplicate), onPressed: gestore.duplica),
+              ],
+              if (gestore.puoIncollare) IconButton(tooltip: 'Incolla (anche da un\'altra pagina o un altro documento)', icon: const Icon(Icons.content_paste), onPressed: () => gestore.incolla()),
+              if (gestore.haSelezione && multi) IconButton(tooltip: 'Elimina', icon: const Icon(Icons.delete_outline), onPressed: gestore.elimina),
               if (b != null) ...[
                 _separatore(),
-                TextButton.icon(onPressed: b.modificabile ? () => gestore.apriEditor(b) : null, icon: const Icon(Icons.edit, size: 20), label: const Text('Modifica il testo')),
+                TextButton.icon(onPressed: b.modificabile || b.riconosciuto ? () => gestore.apriEditor(b) : null, icon: const Icon(Icons.edit, size: 20), label: const Text('Modifica il testo')),
                 IconButton(tooltip: 'Elimina il testo', icon: const Icon(Icons.delete_outline), onPressed: gestore.elimina),
               ],
               if (e != null) ...[
@@ -347,13 +439,27 @@ class TavolozzaModifica extends StatelessWidget {
                 IconButton(tooltip: 'Porta sullo sfondo', icon: const Icon(Icons.flip_to_back), onPressed: () => gestore.operazioneElemento('Sfondo', (p, x) => gestore.doc.pdf.ordineElemento(p, x, primoPiano: false))),
                 IconButton(tooltip: 'Elimina', icon: const Icon(Icons.delete_outline), onPressed: gestore.elimina),
               ],
+              _separatore(),
+              _bottoneStrumento(context, scelto: gestore.guide, icona: Icons.straighten, tooltip: 'Guide magnetiche', suPremi: () {
+                gestore.guide = !gestore.guide;
+                gestore.aggiornaOpzioni();
+              }),
+              _bottoneStrumento(context, scelto: gestore.griglia, icona: Icons.grid_4x4, tooltip: 'Griglia (5 mm)', suPremi: () {
+                gestore.griglia = !gestore.griglia;
+                gestore.aggiornaOpzioni();
+              }),
+              _separatore(),
+              TextButton.icon(onPressed: suTrovaSostituisci, icon: const Icon(Icons.find_replace, size: 20), label: const Text('Trova e sostituisci')),
+              TextButton.icon(onPressed: suCaratteri, icon: const Icon(Icons.font_download_outlined, size: 20), label: const Text('Caratteri del documento')),
               const SizedBox(width: 8),
               Text(switch (t) {
-                StrumentoModifica.seleziona => 'Toccare un testo o un oggetto; doppio tocco per modificare il testo; trascinare per spostare, gli angoli per ridimensionare.',
+                StrumentoModifica.seleziona => 'Toccare un testo o un oggetto (Maiusc per sceglierne più d\'uno, o trascinare un riquadro); doppio tocco per modificare il testo.',
                 StrumentoModifica.aggiungiTesto => 'Toccare dove scrivere, o trascinare per dare la larghezza.',
                 StrumentoModifica.aggiungiImmagine => 'Toccare o trascinare un riquadro per l\'immagine.',
+                StrumentoModifica.forma => 'Trascinare per disegnare la forma (Maiusc: proporzioni fisse, linee a 45°).',
                 StrumentoModifica.collegamento => 'Trascinare il riquadro del collegamento.',
-              }, style: Theme.of(context).textTheme.bodySmall),
+                StrumentoModifica.riconosci => 'Trascinare un riquadro attorno a qualche parola per riconoscerne il carattere.',
+              }, style: tema.textTheme.bodySmall),
             ]),
           ),
         );

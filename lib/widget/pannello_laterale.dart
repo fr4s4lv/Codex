@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../motore.dart';
+import '../motore/modifica_testo.dart';
+import '../servizi/font_app.dart';
 import '../servizi/disegno.dart';
 import '../servizi/sessione.dart';
 import '../motore/decorazioni.dart';
@@ -348,6 +350,8 @@ class PannelloRicerca extends StatefulWidget {
 
 class PannelloRicercaState extends State<PannelloRicerca> {
   final _campo = TextEditingController();
+  final _sostituto = TextEditingController();
+  bool _sostituisci = false;
   bool _maiuscole = false, _accenti = false, _parole = false, _espressione = false;
   bool _inCorso = false;
   int _pagineLette = 0;
@@ -358,6 +362,7 @@ class PannelloRicercaState extends State<PannelloRicerca> {
   void dispose() {
     _rinvio?.cancel();
     _campo.dispose();
+    _sostituto.dispose();
     super.dispose();
   }
 
@@ -430,6 +435,35 @@ class PannelloRicercaState extends State<PannelloRicerca> {
     setState(() {});
   }
 
+  /// Sostituisce tutte le occorrenze nel testo delle pagine (carattere, dimensione e colore restano quelli originali).
+  Future<void> sostituisciTutto() async {
+    final q = _campo.text;
+    if (q.isEmpty) return;
+    final doc = widget.doc;
+    final n = widget.controllo.risultati.length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sostituire tutto?'),
+        content: Text('«$q» diventerà «${_sostituto.text}» ${n == 1 ? 'una volta' : 'in $n punti'}. I paragrafi toccati si ridistribuiscono nella loro larghezza.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sostituisci')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final pagine = {for (final r in widget.controllo.risultati) r.pagina};
+    final fatte = await doc.modifica(
+      'Sostituisci «$q»',
+      () => doc.pdf.sostituisciTesto(q, _sostituto.text, (p) => EstrattoreTesto(doc.pdf).estrai(doc.pdf.pagine()[p]),
+          maiuscole: _maiuscole, paroleIntere: _parole, incorporabili: FontApp.per, pagine: pagine),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(fatte == 0 ? 'Nessuna sostituzione (il testo potrebbe non essere modificabile)' : (fatte == 1 ? '1 sostituzione' : '$fatte sostituzioni'))));
+    await cerca();
+  }
+
   void successivo() => vai(widget.controllo.risultatoCorrente + 1);
   void precedente() => vai(widget.controllo.risultatoCorrente - 1 + widget.controllo.risultati.length);
 
@@ -477,8 +511,30 @@ class PannelloRicercaState extends State<PannelloRicerca> {
           _opzione('Accenti', _accenti, (v) => _accenti = v),
           _opzione('Parole intere', _parole, (v) => _parole = v),
           _opzione('Espressione', _espressione, (v) => _espressione = v),
+          FilterChip(
+            label: const Text('Sostituisci', style: TextStyle(fontSize: 12)),
+            avatar: const Icon(Icons.find_replace, size: 16),
+            selected: _sostituisci,
+            visualDensity: VisualDensity.compact,
+            onSelected: (v) => setState(() => _sostituisci = v),
+          ),
         ]),
       ),
+      if (_sostituisci)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _sostituto,
+                decoration: const InputDecoration(hintText: 'Sostituisci con', prefixIcon: Icon(Icons.find_replace, size: 20), isDense: true),
+                onSubmitted: (_) => sostituisciTutto(),
+              ),
+            ),
+            const SizedBox(width: 6),
+            FilledButton.tonal(onPressed: _campo.text.isEmpty || _espressione ? null : sostituisciTutto, child: const Text('Tutto')),
+          ]),
+        ),
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
         child: Row(children: [
