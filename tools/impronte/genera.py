@@ -72,7 +72,12 @@ def impronta(font, c, altezza_h):
 
 def main():
     os.makedirs(CARTELLA, exist_ok=True)
-    famiglie = [f for f in catalogo() if f.get('category') in CATEGORIE][:QUANTI]
+    def categoria(f):
+        return (f.get('category') or '').upper().replace(' ', '_').replace('-', '_')
+
+    tutte = catalogo()
+    print(len(tutte), 'famiglie nel catalogo; categorie:', sorted({categoria(f) for f in tutte}))
+    famiglie = [f for f in tutte if categoria(f) in CATEGORIE][:QUANTI]
     voci = []
     for n, f in enumerate(famiglie):
         nome = f['family']
@@ -98,7 +103,7 @@ def main():
             bh = img.getbbox()
             altezza_h = (bh[3] - bh[1]) if bh else 70
             impronte = [impronta(font, c, altezza_h) for c in CARATTERI]
-            voci.append((nome, peso, 1 if stile == 'italic' else 0, CATEGORIE[f['category']], impronte))
+            voci.append((nome, peso, 1 if stile == 'italic' else 0, CATEGORIE[categoria(f)], impronte))
         if n % 50 == 0:
             print(n, nome, len(voci))
     buf = io.BytesIO()

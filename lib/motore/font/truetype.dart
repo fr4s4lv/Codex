@@ -174,7 +174,20 @@ class FontTrueType {
     final f = famiglia.toLowerCase();
     if (f.contains('mono') || f.contains('courier') || f.contains('consol')) return 'mono';
     if (f.contains('sans') || f.contains('helvet') || f.contains('arial') || f.contains('grotesk')) return 'senzaGrazie';
-    return 'grazie';
+    // dalla forma della «I» maiuscola: senza grazie è un rettangolo (4 punti), con le grazie ne ha molti di più
+    final p = _puntiGlifo(glifo(0x49));
+    if (p != null) return p <= 6 ? 'senzaGrazie' : 'grazie';
+    return 'senzaGrazie';
+  }
+
+  int? _puntiGlifo(int g) {
+    if (g == 0 || !tabelle.containsKey('glyf') || !tabelle.containsKey('loca') || g >= numeroGlifi) return null;
+    final (a, b) = _intervalloGlifo(g);
+    if (b <= a) return null;
+    final p0 = tabelle['glyf']!.$1 + a;
+    final contorni = _i16(p0);
+    if (contorni <= 0) return null;
+    return _u16(p0 + 10 + 2 * (contorni - 1)) + 1;
   }
 
   /// true se il font ha tutti i caratteri del testo (spazi e a capo esclusi).

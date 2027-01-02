@@ -14,7 +14,7 @@ class FamigliaLibera {
   final int popolarita;
   const FamigliaLibera(this.nome, this.categoria, this.varianti, this.popolarita);
 
-  String get categoriaLeggibile => switch (categoria) {
+  String get categoriaLeggibile => switch (categoria.toUpperCase().replaceAll(' ', '_')) {
         'SERIF' => 'con grazie',
         'SANS_SERIF' => 'senza grazie',
         'MONOSPACE' => 'a spaziatura fissa',
