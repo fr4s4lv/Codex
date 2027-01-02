@@ -170,7 +170,7 @@ class FontTrueType {
     if (classeFamiglia == 8) return 'senzaGrazie';
     if (classeFamiglia >= 1 && classeFamiglia <= 7) return 'grazie';
     if (classeFamiglia == 10) return 'calligrafico';
-    if (panose.length > 1 && panose[0] == 2) return panose[1] >= 11 && panose[1] <= 13 ? 'senzaGrazie' : 'grazie';
+    if (panose.length > 1 && panose[0] == 2 && panose[1] > 1) return panose[1] >= 11 && panose[1] <= 13 ? 'senzaGrazie' : 'grazie';
     final f = famiglia.toLowerCase();
     if (f.contains('mono') || f.contains('courier') || f.contains('consol')) return 'mono';
     if (f.contains('sans') || f.contains('helvet') || f.contains('arial') || f.contains('grotesk')) return 'senzaGrazie';
