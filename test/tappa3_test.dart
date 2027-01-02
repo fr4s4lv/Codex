@@ -85,7 +85,7 @@ void main() {
     d.inserisciPaginaVuota(0);
     const testo = 'Ελληνικά – Čeština ŵ';
     d.scriviTesto(0, testo, List.filled(testo.length, const StileCarattere(dimensione: 14, colore: Colore.nero)), 72, 700, 1, 0, 400, 17, Allineamento.sinistra,
-        incorporabili: (_) => f);
+        incorporabili: (_, __) => f);
     final r = _riapri(d);
     expect(_t(r).testo, testo);
     final sub = f.sottoinsieme({f.glifo('A'.codeUnitAt(0))});
