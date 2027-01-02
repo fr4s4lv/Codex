@@ -32,7 +32,7 @@ class BibliotecaSchermata extends StatefulWidget {
 }
 
 /// Apre uno o più file (dal selettore, dal trascinamento o dal sistema).
-Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
+Future<void> apriPercorsi(BuildContext context, List<String> percorsi, {Modalita modalita = Modalita.lettura, StrumentoIniziale? avvia}) async {
   for (final origine in percorsi) {
     // pagina web condivisa da un browser («Crea PDF con Codex»)
     if (origine.startsWith(RegExp(r'https?://'))) {
@@ -57,7 +57,7 @@ Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
         final doc = await DocumentoAperto.apri(dest);
         Biblioteca.istanza.registra(dest, titolo: titolo, pagine: doc.misure.length);
         if (!context.mounted) return;
-        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc)));
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc, modalita: modalita, avvia: avvia)));
       } catch (e) {
         if (context.mounted) avviso(context, 'Impossibile convertire ${p.basename(origine)}: $e');
       }
@@ -69,7 +69,7 @@ Future<void> apriPercorsi(BuildContext context, List<String> percorsi) async {
       final doc = await apriConPassword(context, percorso);
       if (doc == null || !context.mounted) continue;
       Biblioteca.istanza.registra(percorso, titolo: doc.titolo, pagine: doc.misure.length);
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc)));
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LettoreSchermata(doc: doc, modalita: modalita, avvia: avvia)));
     } catch (e) {
       if (context.mounted) avviso(context, 'Impossibile aprire ${p.basename(origine)}: $e');
     }
@@ -101,15 +101,21 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _scegli() async {
+  Future<void> _scegli({String titolo = 'Apri PDF', bool soloPdf = false, Modalita modalita = Modalita.lettura, StrumentoIniziale? avvia}) async {
     final r = await FilePicker.platform.pickFiles(
-      dialogTitle: 'Apri PDF',
+      dialogTitle: titolo,
       type: FileType.custom,
-      allowedExtensions: estensioniConvertibili,
-      allowMultiple: true,
+      allowedExtensions: soloPdf ? const ['pdf'] : estensioniConvertibili,
+      allowMultiple: !soloPdf && avvia == null && modalita == Modalita.lettura,
     );
     if (r == null || !mounted) return;
-    await apriPercorsi(context, r.files.map((f) => f.path).whereType<String>().toList());
+    final percorsi = r.files.map((f) => f.path).whereType<String>().toList();
+    if (avvia == StrumentoIniziale.converti && percorsi.length == 1 && p.extension(percorsi.first).toLowerCase() != '.pdf') {
+      // da un altro formato a PDF: la conversione avviene all'apertura
+      await apriPercorsi(context, percorsi);
+    } else {
+      await apriPercorsi(context, percorsi, modalita: modalita, avvia: avvia);
+    }
     _aggiorna();
   }
 
@@ -163,6 +169,7 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
     final mobile = Platform.isIOS || Platform.isAndroid;
     final azioni = <(IconData, String, String, Color, VoidCallback)>[
       (Icons.folder_open, 'Apri un PDF', 'Dal dispositivo, da iCloud o da un\'altra app', ColoriStrumenti.rosso, _scegli),
+      (Icons.edit_document, 'Modifica PDF', 'Testo, immagini, forme e pagine', ColoriStrumenti.porpora, () => _scegli(titolo: 'Modifica PDF', soloPdf: true, modalita: Modalita.modifica)),
       (Icons.note_add_outlined, 'Crea PDF', 'Da pagine vuote, documenti, appunti', ColoriStrumenti.blu, () => crea()),
       if (mobile) (Icons.document_scanner_outlined, 'Scansiona', 'Con la fotocamera, ritagliata e raddrizzata', ColoriStrumenti.verde, () => crea('scansione'))
       else (Icons.photo_library_outlined, 'Da immagini', 'Foto e immagini, una per pagina', ColoriStrumenti.verde, () => crea('immagini')),
@@ -170,6 +177,9 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
       (Icons.merge_type, 'Unisci file', 'PDF, immagini e documenti in un solo PDF', ColoriStrumenti.arancio, () => crea('file')),
       (Icons.compare_outlined, 'Confronta', 'Le differenze tra due versioni', ColoriStrumenti.viola, () => confrontaDueFile(context)),
       (Icons.playlist_play, 'Azioni guidate', 'Più operazioni, anche su tanti file', ColoriStrumenti.oro, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FlussiSchermata()))),
+      (Icons.document_scanner, 'Riconosci testo', 'Scansioni ricercabili e modificabili (OCR)', ColoriStrumenti.smeraldo, () => _scegli(titolo: 'Riconosci testo', soloPdf: true, avvia: StrumentoIniziale.ocr)),
+      (Icons.compress, 'Comprimi', 'PDF più leggeri, qualità a scelta', ColoriStrumenti.mattone, () => _scegli(titolo: 'Comprimi', soloPdf: true, avvia: StrumentoIniziale.comprimi)),
+      (Icons.swap_horiz, 'Converti', 'Da PDF a Word, immagini, testo e viceversa', ColoriStrumenti.indaco, () => _scegli(titolo: 'Converti', avvia: StrumentoIniziale.converti)),
       (Icons.badge_outlined, 'Firme e ID digitali', 'Firme disegnate, certificati, sincronizzazione', ColoriStrumenti.grigio, () => mostraImpostazioni(context)),
     ];
     final recenti = _b.voci.where((v) => v.esiste).take(largo ? 4 : 3).toList();
@@ -229,7 +239,7 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
             final l = (v.maxWidth - (colonne - 1) * 12) / colonne;
             return Wrap(spacing: 12, runSpacing: 12, children: [
               for (final (icona, titolo, descrizione, colore, azione) in azioni)
-                Riquadro(icona: icona, titolo: titolo, descrizione: largo ? descrizione : null, colore: colore, larghezza: l, compatto: !largo, suTocco: azione),
+                Riquadro(icona: icona, titolo: titolo, descrizione: largo ? descrizione : null, colore: colore, larghezza: l, altezza: largo ? 112 : 118, compatto: !largo, suTocco: azione),
             ]);
           }),
           if (recenti.isNotEmpty && !_soloPreferiti) ...[

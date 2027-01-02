@@ -10,17 +10,24 @@ class ColoriStrumenti {
   static const azzurro = Color(0xFF0F7C8C);
   static const oro = Color(0xFF9A7A1B);
   static const grigio = Color(0xFF55607A);
+  static const porpora = Color(0xFF9C2F6B);
+  static const smeraldo = Color(0xFF2B8A6E);
+  static const mattone = Color(0xFF8E4A2E);
+  static const indaco = Color(0xFF3F4FA8);
 }
 
 /// Riquadro con icona colorata, titolo e descrizione; si solleva al passaggio del mouse.
 class Riquadro extends StatefulWidget {
-  const Riquadro({super.key, required this.icona, required this.titolo, this.descrizione, required this.colore, required this.suTocco, this.larghezza, this.compatto = false});
+  const Riquadro({super.key, required this.icona, required this.titolo, this.descrizione, required this.colore, required this.suTocco, this.larghezza, this.altezza, this.compatto = false});
   final IconData icona;
   final String titolo;
   final String? descrizione;
   final Color colore;
   final VoidCallback? suTocco;
   final double? larghezza;
+
+  /// Altezza fissa: nelle griglie tutti i riquadri restano uguali.
+  final double? altezza;
   final bool compatto;
 
   @override
@@ -37,7 +44,7 @@ class _RiquadroState extends State<Riquadro> {
     final c = widget.colore;
     final chiaro = Color.lerp(c, Colors.white, scuro ? 0.35 : 0)!;
     final contenuto = widget.compatto
-        ? Column(mainAxisSize: MainAxisSize.min, children: [
+        ? Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             _Icona(icona: widget.icona, colore: chiaro, lato: 46),
             const SizedBox(height: 10),
             Text(widget.titolo, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: tema.textTheme.titleSmall),
@@ -57,6 +64,7 @@ class _RiquadroState extends State<Riquadro> {
           ]);
     return SizedBox(
       width: widget.larghezza,
+      height: widget.altezza,
       child: MouseRegion(
         onEnter: (_) => setState(() => _sopra = true),
         onExit: (_) => setState(() => _sopra = false),
@@ -76,7 +84,7 @@ class _RiquadroState extends State<Riquadro> {
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
               onTap: widget.suTocco,
-              child: Padding(padding: EdgeInsets.all(widget.compatto ? 14 : 16), child: contenuto),
+              child: Padding(padding: EdgeInsets.all(widget.compatto ? 14 : 16), child: widget.altezza == null ? contenuto : Center(child: contenuto)),
             ),
           ),
         ),

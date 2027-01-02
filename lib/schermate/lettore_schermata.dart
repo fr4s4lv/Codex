@@ -49,10 +49,15 @@ enum _Pannello { nessuno, miniature, segnalibri, ricerca, commenti, firme }
 
 enum Modalita { lettura, commenti, compila, modifica, pagine, prepara, proteggi }
 
+enum StrumentoIniziale { ocr, comprimi, converti }
+
 class LettoreSchermata extends StatefulWidget {
-  const LettoreSchermata({super.key, required this.doc, this.modalita = Modalita.lettura});
+  const LettoreSchermata({super.key, required this.doc, this.modalita = Modalita.lettura, this.avvia});
   final DocumentoAperto doc;
   final Modalita modalita;
+
+  /// Strumento da avviare all'apertura (dai riquadri della schermata iniziale).
+  final StrumentoIniziale? avvia;
 
   @override
   State<LettoreSchermata> createState() => _LettoreSchermataState();
@@ -99,6 +104,20 @@ class _LettoreSchermataState extends State<LettoreSchermata> {
   @override
   void initState() {
     super.initState();
+    final avvia = widget.avvia;
+    if (avvia != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (avvia) {
+          case StrumentoIniziale.ocr:
+            riconosciTesto(context, doc, paginaCorrente: _controllo.paginaCorrente);
+          case StrumentoIniziale.comprimi:
+            riduciDimensioni(context, doc);
+          case StrumentoIniziale.converti:
+            esportaDocumento(context, doc);
+        }
+      });
+    }
     final imp = Impostazioni.istanza;
     _controllo.notte = imp.modalitaNotte.value;
     _controllo.soloPenna = imp.soloPenna.value;
