@@ -239,7 +239,7 @@ class _BibliotecaSchermataState extends State<BibliotecaSchermata> {
             final l = (v.maxWidth - (colonne - 1) * 12) / colonne;
             return Wrap(spacing: 12, runSpacing: 12, children: [
               for (final (icona, titolo, descrizione, colore, azione) in azioni)
-                Riquadro(icona: icona, titolo: titolo, descrizione: largo ? descrizione : null, colore: colore, larghezza: l, altezza: largo ? 112 : 118, compatto: !largo, suTocco: azione),
+                Riquadro(icona: icona, titolo: titolo, descrizione: largo ? descrizione : null, colore: colore, larghezza: l, altezza: largo ? 122 : 126, compatto: !largo, suTocco: azione),
             ]);
           }),
           if (recenti.isNotEmpty && !_soloPreferiti) ...[
@@ -349,7 +349,7 @@ class _MenuTema extends StatelessWidget {
         icon: Icon(switch (modo) { ThemeMode.dark => Icons.dark_mode_outlined, ThemeMode.light => Icons.light_mode_outlined, _ => Icons.brightness_auto_outlined }),
         onSelected: (m) => imp.tema.value = m,
         itemBuilder: (_) => [
-          CheckedPopupMenuItem(value: ThemeMode.system, checked: modo == ThemeMode.system, child: const Text('Come il sistema')),
+          CheckedPopupMenuItem(value: ThemeMode.system, checked: modo == ThemeMode.system, child: const Text('Automatico')),
           CheckedPopupMenuItem(value: ThemeMode.light, checked: modo == ThemeMode.light, child: const Text('Chiaro')),
           CheckedPopupMenuItem(value: ThemeMode.dark, checked: modo == ThemeMode.dark, child: const Text('Scuro')),
         ],
