@@ -1,0 +1,26 @@
+name: Impronte dei caratteri
+
+# Prepara l'archivio per il riconoscimento dei caratteri nelle scansioni e lo salva nel repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  genera:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - run: python tools/impronte/genera.py
+      - name: Salva l'archivio
+        run: |
+          git config user.name "Codex"
+          git config user.email "frasalv@msn.com"
+          git add assets/impronte/caratteri.bin
+          git commit -m "Archivio delle impronte dei caratteri" || echo "niente di nuovo"
+          git push

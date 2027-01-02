@@ -20,10 +20,27 @@ class FontTrueType {
   final Map<int, int> _cmap = {};
   String nome = 'Font';
 
-  FontTrueType(this.dati) {
-    final n = _u16(4);
+  /// Nome della famiglia e dello stile («Garamond», «Bold Italic») e nome completo.
+  String famiglia = '', stile = '', nomeCompleto = '';
+
+  /// Peso (100–900), larghezza (1–9, 5 = normale), corsivo e classificazione (OS/2).
+  int peso = 400, larghezzaClasse = 5, classeFamiglia = 0;
+  bool corsivo = false;
+  List<int> panose = const [];
+
+  /// true se i contorni sono TrueType (tabella glyf): solo questi si possono incorporare come sottoinsieme.
+  bool get incorporabile => tabelle.containsKey('glyf') && tabelle.containsKey('loca');
+
+  /// Numero dei font in una raccolta .ttc (1 per un file normale).
+  static int quantiIn(Uint8List d) => d.length > 12 && String.fromCharCodes(d.sublist(0, 4)) == 'ttcf' ? ((d[8] << 24) | (d[9] << 16) | (d[10] << 8) | d[11]) : 1;
+
+  /// [indice]: il font della raccolta .ttc da leggere.
+  FontTrueType(this.dati, {int indice = 0}) {
+    var inizio = 0;
+    if (dati.length > 12 && String.fromCharCodes(dati.sublist(0, 4)) == 'ttcf') inizio = _u32(12 + 4 * indice);
+    final n = _u16(inizio + 4);
     for (var i = 0; i < n; i++) {
-      final p = 12 + 16 * i;
+      final p = inizio + 12 + 16 * i;
       final tag = String.fromCharCodes(dati.sublist(p, p + 4));
       tabelle[tag] = (_u32(p + 8), _u32(p + 12));
     }
@@ -38,6 +55,11 @@ class FontTrueType {
     avanzamenti = List<int>.generate(numeroGlifi, (g) => _u16(hmtx + 4 * math.min(g, metriche - 1)));
     final os2 = tabelle['OS/2'];
     if (os2 != null) {
+      larghezzaClasse = _u16(os2.$1 + 6);
+      peso = _u16(os2.$1 + 4);
+      classeFamiglia = _i16(os2.$1 + 30) >> 8;
+      panose = [for (var k = 0; k < 10; k++) dati[os2.$1 + 32 + k]];
+      corsivo = (_u16(os2.$1 + 62) & 1) != 0;
       ascendente = _i16(os2.$1 + 68);
       discendente = _i16(os2.$1 + 70);
       altezzaMaiuscole = os2.$2 > 88 ? _i16(os2.$1 + 88) : ascendente;
@@ -115,19 +137,53 @@ class FontTrueType {
     if (t == null) return;
     final base = t.$1;
     final n = _u16(base + 2), archivio = base + _u16(base + 4);
+    final trovati = <int, (int, String)>{}; // id → (punteggio, testo)
     for (var i = 0; i < n; i++) {
       final r = base + 6 + 12 * i;
-      final piattaforma = _u16(r), id = _u16(r + 6), l = _u16(r + 8), o = _u16(r + 10);
-      if (id != 6) continue;
+      final piattaforma = _u16(r), lingua = _u16(r + 4), id = _u16(r + 6), l = _u16(r + 8), o = _u16(r + 10);
+      if (![1, 2, 4, 6, 16, 17].contains(id)) continue;
+      if (archivio + o + l > dati.length) continue;
       final b = dati.sublist(archivio + o, archivio + o + l);
+      String testo;
       if (piattaforma == 3 || piattaforma == 0) {
-        nome = String.fromCharCodes([for (var k = 0; k + 1 < b.length; k += 2) (b[k] << 8) | b[k + 1]]);
+        testo = String.fromCharCodes([for (var k = 0; k + 1 < b.length; k += 2) (b[k] << 8) | b[k + 1]]);
       } else {
-        nome = String.fromCharCodes(b);
+        testo = String.fromCharCodes(b);
       }
-      nome = nome.replaceAll(RegExp(r'[^A-Za-z0-9\-]'), '');
-      if (piattaforma == 3) break;
+      // si preferiscono i nomi Windows in inglese
+      final punti = (piattaforma == 3 ? 2 : 0) + (lingua == 0x409 || lingua == 0 ? 1 : 0);
+      final gia = trovati[id];
+      if (gia == null || punti > gia.$1) trovati[id] = (punti, testo);
     }
+    final ps = trovati[6]?.$2;
+    if (ps != null) nome = ps.replaceAll(RegExp(r'[^A-Za-z0-9\-]'), '');
+    famiglia = trovati[16]?.$2 ?? trovati[1]?.$2 ?? nome;
+    stile = trovati[17]?.$2 ?? trovati[2]?.$2 ?? '';
+    nomeCompleto = trovati[4]?.$2 ?? '$famiglia $stile'.trim();
+  }
+
+  /// Senza grazie, con grazie, a spaziatura fissa, calligrafico o decorativo (da OS/2 e panose).
+  String get genere {
+    if (panose.isNotEmpty && panose[3] == 9) return 'mono';
+    if (panose.isNotEmpty && panose[0] == 3) return 'calligrafico';
+    if (panose.isNotEmpty && panose[0] == 4) return 'decorativo';
+    if (classeFamiglia == 8) return 'senzaGrazie';
+    if (classeFamiglia >= 1 && classeFamiglia <= 7) return 'grazie';
+    if (classeFamiglia == 10) return 'calligrafico';
+    if (panose.length > 1 && panose[0] == 2) return panose[1] >= 11 && panose[1] <= 13 ? 'senzaGrazie' : 'grazie';
+    final f = famiglia.toLowerCase();
+    if (f.contains('mono') || f.contains('courier') || f.contains('consol')) return 'mono';
+    if (f.contains('sans') || f.contains('helvet') || f.contains('arial') || f.contains('grotesk')) return 'senzaGrazie';
+    return 'grazie';
+  }
+
+  /// true se il font ha tutti i caratteri del testo (spazi e a capo esclusi).
+  bool haTutti(String testo) {
+    for (final r in testo.runes) {
+      if (r == 32 || r == 10 || r == 9 || r == 13) continue;
+      if (!_cmap.containsKey(r)) return false;
+    }
+    return true;
   }
 
   int glifo(int carattere) => _cmap[carattere] ?? 0;

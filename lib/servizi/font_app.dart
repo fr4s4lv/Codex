@@ -14,5 +14,9 @@ class FontApp {
     } catch (_) {}
   }
 
-  static FontTrueType? per(bool grazie) => grazie ? (conGrazie ?? senzaGrazie) : senzaGrazie;
+  static FontTrueType? perGrazie(bool grazie) => grazie ? (conGrazie ?? senzaGrazie) : senzaGrazie;
+
+  /// Carattere da incorporare quando il font originale non ha le lettere necessarie: il più simile fra quelli
+  /// installati, scaricati o inclusi in Codex (vedi [RaccoltaCaratteri]).
+  static FontTrueType? per(StileCarattere stile, String testo) => RaccoltaCaratteri.istanza.piuSimile(stile, testo) ?? perGrazie(stile.famiglia == 'Times');
 }

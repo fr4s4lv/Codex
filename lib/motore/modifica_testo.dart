@@ -50,6 +50,33 @@ class StileCarattere {
       identical(font, o.font) && risorsa == o.risorsa && famiglia == o.famiglia && grassetto == o.grassetto && corsivo == o.corsivo && (dimensione - o.dimensione).abs() < 0.01 && colore.argb == o.colore.argb;
 }
 
+/// Impostazioni del paragrafo nella scrittura del testo.
+class OpzioniParagrafo {
+  /// Spaziatura aggiunta fra i caratteri (punti, come Tc) e scala orizzontale (100 = normale, come Tz).
+  final double spaziatura, scala;
+
+  /// Rientri (punti): a sinistra, a destra e della prima riga di ogni paragrafo.
+  final double rientroSinistro, rientroDestro, rientroPrimaRiga;
+
+  /// Spazio aggiunto dopo ogni paragrafo (punti).
+  final double spazioDopo;
+
+  /// Elenco: null (nessuno), '•' (puntato) o '1.' (numerato).
+  final String? elenco;
+  const OpzioniParagrafo({this.spaziatura = 0, this.scala = 100, this.rientroSinistro = 0, this.rientroDestro = 0, this.rientroPrimaRiga = 0, this.spazioDopo = 0, this.elenco});
+
+  OpzioniParagrafo con({double? spaziatura, double? scala, double? rientroSinistro, double? rientroDestro, double? rientroPrimaRiga, double? spazioDopo, String? elenco, bool togliElenco = false}) =>
+      OpzioniParagrafo(
+        spaziatura: spaziatura ?? this.spaziatura,
+        scala: scala ?? this.scala,
+        rientroSinistro: rientroSinistro ?? this.rientroSinistro,
+        rientroDestro: rientroDestro ?? this.rientroDestro,
+        rientroPrimaRiga: rientroPrimaRiga ?? this.rientroPrimaRiga,
+        spazioDopo: spazioDopo ?? this.spazioDopo,
+        elenco: togliElenco ? null : (elenco ?? this.elenco),
+      );
+}
+
 class BloccoTesto {
   final int pagina;
 
@@ -68,6 +95,12 @@ class BloccoTesto {
 
   /// true se tutti i glifi sono nel contenuto principale della pagina (e quindi modificabili).
   final bool modificabile;
+
+  /// Spaziatura fra i caratteri e scala orizzontale del testo originale.
+  double spaziatura = 0, scala = 100;
+
+  /// Testo riconosciuto con l'OCR (invisibile sopra l'immagine di una scansione).
+  bool riconosciuto = false;
   BloccoTesto(this.pagina, this.righe, this.riquadro, this.ux, this.uy, this.ox, this.oy, this.larghezza, this.interlinea, this.allineamento, this.testo, this.stili,
       this.modificabile);
 
@@ -262,6 +295,13 @@ List<BloccoTesto> blocchiTesto(TestoPagina t, int pagina) {
       modificabile,
     ));
   }
+  for (final b in blocchi) {
+    final gs = [for (final i in b.glifi) glifi[i]];
+    if (gs.isNotEmpty) {
+      b.scala = (gs.first.th * 100).clamp(10, 1000).toDouble();
+      b.riconosciuto = gs.every((g) => g.invisibile);
+    }
+  }
   return blocchi;
 }
 
@@ -351,7 +391,8 @@ List<Operazione> togliGlifi(List<Operazione> ops, List<GlifoTesto> tutti, Set<in
 // Scrivere il nuovo testo
 
 /// Fornisce i font TrueType incorporabili (per i caratteri fuori dall'alfabeto latino occidentale).
-typedef FontIncorporabili = FontTrueType? Function(bool conGrazie);
+/// Sceglie il carattere TrueType da incorporare quando il font originale non ha le lettere necessarie.
+typedef FontIncorporabili = FontTrueType? Function(StileCarattere stile, String testo);
 
 class _Pezzo {
   final String testo;
@@ -370,17 +411,79 @@ class _FontScelto {
 extension ModificaTesto on PdfDocumento {
   /// Sostituisce il testo del blocco con [testo] (uno stile per carattere). Restituisce false se il blocco non è modificabile.
   bool sostituisciBlocco(BloccoTesto b, TestoPagina t, String testo, List<StileCarattere> stili,
-      {Allineamento? allineamento, FontIncorporabili? incorporabili, double? larghezza, double dx = 0, double dy = 0, double? interlinea}) {
+      {Allineamento? allineamento,
+      FontIncorporabili? incorporabili,
+      double? larghezza,
+      double dx = 0,
+      double dy = 0,
+      double? interlinea,
+      OpzioniParagrafo? paragrafo,
+      Colore? copri}) {
     if (!b.modificabile) return false;
     final p = pagine()[b.pagina];
     final ops = p.operazioni();
     final via = b.glifi.toSet();
     final nuove = togliGlifi(ops, t.glifi, via);
     p.impostaOperazioni(nuove);
+    if (copri != null) {
+      // testo di una scansione: si copre quello dell'immagine con il colore della carta
+      final r = b.riquadro.allarga(math.max(1.0, (b.stili.isEmpty ? 10 : b.stili.first.dimensione) * 0.12));
+      p.aggiungiContenuto(Uint8List.fromList('q ${copri.riempimento} ${formatoNumero(r.x0)} ${formatoNumero(r.y0)} ${formatoNumero(r.larghezza)} ${formatoNumero(r.altezza)} re f Q\n'.codeUnits));
+    }
     if (testo.trim().isNotEmpty) {
-      scriviTesto(b.pagina, testo, stili, b.ox + dx, b.oy + dy, b.ux, b.uy, larghezza ?? b.larghezza, interlinea ?? b.interlinea, allineamento ?? b.allineamento, incorporabili: incorporabili);
+      scriviTesto(b.pagina, testo, stili, b.ox + dx, b.oy + dy, b.ux, b.uy, larghezza ?? b.larghezza, interlinea ?? b.interlinea, allineamento ?? b.allineamento,
+          incorporabili: incorporabili, paragrafo: paragrafo ?? OpzioniParagrafo(spaziatura: b.spaziatura, scala: b.scala));
     }
     return true;
+  }
+
+  /// Trova e sostituisci in tutto il documento (o nelle [pagine] indicate), conservando carattere, dimensione
+  /// e colore del testo sostituito. Restituisce il numero di sostituzioni.
+  int sostituisciTesto(String cerca, String con, TestoPagina Function(int pagina) testo,
+      {bool maiuscole = false, bool paroleIntere = false, FontIncorporabili? incorporabili, Iterable<int>? pagine}) {
+    if (cerca.isEmpty) return 0;
+    var esp = RegExp.escape(cerca);
+    if (paroleIntere) esp = '(?<![\\p{L}\\p{N}])$esp(?![\\p{L}\\p{N}])';
+    final re = RegExp(esp, caseSensitive: maiuscole, unicode: true);
+    var n = 0;
+    for (final pg in pagine ?? [for (var i = 0; i < this.pagine().length; i++) i]) {
+      final t = testo(pg);
+      final blocchi = blocchiTesto(t, pg).where((b) => b.modificabile && re.hasMatch(b.testo)).toList();
+      if (blocchi.isEmpty) continue;
+      // dal basso verso l'alto: i blocchi sopra non si spostano
+      for (final b in blocchi) {
+        final nuovoTesto = StringBuffer();
+        final nuoviStili = <StileCarattere>[];
+        var da = 0;
+        for (final m in re.allMatches(b.testo)) {
+          nuovoTesto.write(b.testo.substring(da, m.start));
+          nuoviStili.addAll(b.stili.sublist(math.min(da, b.stili.length), math.min(m.start, b.stili.length)));
+          final stile = m.start < b.stili.length ? b.stili[m.start] : (b.stili.isEmpty ? const StileCarattere() : b.stili.last);
+          // la sostituzione segue le maiuscole della parola trovata, se non si distinguono
+          var sost = con;
+          final trovato = m.group(0)!;
+          if (!maiuscole && trovato.isNotEmpty && con.isNotEmpty) {
+            if (trovato == trovato.toUpperCase() && trovato != trovato.toLowerCase()) {
+              sost = con.toUpperCase();
+            } else if (trovato[0] == trovato[0].toUpperCase() && trovato[0] != trovato[0].toLowerCase()) {
+              sost = con[0].toUpperCase() + con.substring(1);
+            }
+          }
+          nuovoTesto.write(sost);
+          nuoviStili.addAll(List.filled(sost.length, stile));
+          da = m.end;
+          n++;
+        }
+        nuovoTesto.write(b.testo.substring(da));
+        if (da < b.stili.length) nuoviStili.addAll(b.stili.sublist(da));
+        // i glifi tolti sono di questa pagina: dopo ogni blocco si rilegge il testo
+        final tt = testo(pg);
+        final attuale = blocchiTesto(tt, pg).where((x) => x.modificabile && x.testo == b.testo && (x.ox - b.ox).abs() < 0.5 && (x.oy - b.oy).abs() < 0.5).firstOrNull;
+        if (attuale == null) continue;
+        sostituisciBlocco(attuale, tt, nuovoTesto.toString(), nuoviStili, incorporabili: incorporabili);
+      }
+    }
+    return n;
   }
 
   /// Elimina il testo del blocco.
@@ -392,8 +495,10 @@ extension ModificaTesto on PdfDocumento {
   /// Scrive testo nuovo sulla pagina: (ox, oy) è l'inizio della prima riga sulla linea di base,
   /// (ux, uy) la direzione del testo, [larghezza] la misura delle righe.
   void scriviTesto(int pagina, String testo, List<StileCarattere> stili, double ox, double oy, double ux, double uy, double larghezza, double interlinea, Allineamento al,
-      {FontIncorporabili? incorporabili}) {
+      {FontIncorporabili? incorporabili, OpzioniParagrafo paragrafo = const OpzioniParagrafo()}) {
     final p = pagine()[pagina];
+    final op = paragrafo;
+    final fs = op.scala / 100;
     final fontRisorse = <String, _FontScelto>{};
     final risorsePagina = dizionario(p.risorse['Font']);
     // font per ogni stile
@@ -407,7 +512,7 @@ extension ModificaTesto on PdfDocumento {
       final k = chiave(s);
       final gia = fontRisorse[k];
       if (gia != null) return gia;
-      final tutti = testoPerChiave[k]?.toString() ?? '';
+      final tutti = '${testoPerChiave[k]?.toString() ?? ''}${op.elenco != null ? '•0123456789.' : ''}';
       _FontScelto? f;
       // 1. il font originale, se ha tutti i caratteri e la risorsa è nella pagina
       if (s.font != null && s.risorsa != null && risorsePagina?[s.risorsa!] != null && s.font!.codificaTesto(tutti.replaceAll('\n', '')) != null) {
@@ -431,7 +536,7 @@ extension ModificaTesto on PdfDocumento {
       }
       // 3. un font TrueType incorporato
       if (f == null) {
-        final tt = incorporabili?.call(s.famiglia == 'Times');
+        final tt = incorporabili?.call(s, tutti);
         if (tt != null) {
           final rif = incorporaFont(this, tt, tutti);
           final r = p.aggiungiRisorsa('Font', rif, prefisso: 'CxF');
@@ -481,20 +586,30 @@ extension ModificaTesto on PdfDocumento {
       buf.write(c);
     }
     chiudiParola();
-    double largParola(List<_Pezzo> w) => w.fold(0.0, (a, x) => a + scegli(x.stile).larghezza(x.testo, x.stile.dimensione));
+    double largPezzo(_Pezzo x) => (scegli(x.stile).larghezza(x.testo, x.stile.dimensione) + op.spaziatura * x.testo.length) * fs;
+    double largParola(List<_Pezzo> w) => w.fold(0.0, (a, x) => a + largPezzo(x));
     double spazio(List<_Pezzo> w) {
       final s = w.last.stile;
-      return scegli(s).larghezza(' ', s.dimensione);
+      return (scegli(s).larghezza(' ', s.dimensione) + op.spaziatura) * fs;
     }
+
+    // paragrafi (per i rientri e gli elenchi): una parola è «prima» se apre un paragrafo
+    final primaDiParagrafo = <int>{if (parole.isNotEmpty) 0, for (final i in aCapoDopo) i + 1};
+    final rientroElenco = op.elenco == null ? 0.0 : (stili.isEmpty ? 12.0 : stili.first.dimensione) * 1.4;
+    double inizioRiga(bool primaRiga) => op.rientroSinistro + rientroElenco + (primaRiga && op.elenco == null ? op.rientroPrimaRiga : 0);
+    double misura(bool primaRiga) => math.max(10, larghezza - op.rientroDestro - inizioRiga(primaRiga));
 
     // righe
     final righe = <List<int>>[];
     var riga = <int>[];
     var w = 0.0;
+    var primaRiga = true;
     for (var i = 0; i < parole.length; i++) {
+      if (primaDiParagrafo.contains(i) && riga.isEmpty) primaRiga = true;
       final lw = largParola(parole[i]);
       final sp = riga.isEmpty ? 0.0 : spazio(parole[riga.last]);
-      if (riga.isNotEmpty && w + sp + lw > larghezza + 0.5) {
+      if (riga.isNotEmpty && w + sp + lw > misura(primaRiga) + 0.5) {
+        primaRiga = false;
         righe.add(riga);
         riga = [i];
         w = lw;
@@ -513,23 +628,38 @@ extension ModificaTesto on PdfDocumento {
     final vx = -uy, vy = ux;
     final c = StringBuffer();
     var y = 0.0;
+    var numero = 0;
     for (var r = 0; r < righe.length; r++) {
       final rg = righe[r];
+      final apre = rg.isNotEmpty && primaDiParagrafo.contains(rg.first);
+      final larghezzaRiga = misura(apre);
+      final x0 = inizioRiga(apre);
+      if (apre && op.elenco != null && rg.isNotEmpty) {
+        // segno dell'elenco, appeso a sinistra del testo
+        numero++;
+        final s0 = parole[rg.first].first.stile;
+        final segno = op.elenco == '•' ? '•' : '$numero.';
+        final f = scegli(s0);
+        final px = ox + ux * op.rientroSinistro, py = oy + uy * op.rientroSinistro;
+        c.write('BT /${f.risorsa} ${formatoNumero(s0.dimensione)} Tf ${s0.colore.riempimento} ');
+        c.write('${formatoNumero(ux)} ${formatoNumero(uy)} ${formatoNumero(vx)} ${formatoNumero(vy)} ${formatoNumero(px - vx * y)} ${formatoNumero(py - vy * y)} Tm ');
+        c.writeln('${latinoDa(f.codifica(segno))} Tj ET');
+      }
       var totale = 0.0;
       for (var k = 0; k < rg.length; k++) {
         totale += largParola(parole[rg[k]]);
         if (k < rg.length - 1) totale += spazio(parole[rg[k]]);
       }
-      var x = 0.0;
+      var x = x0;
       var extra = 0.0;
       final ultima = r == righe.length - 1 || aCapoDopo.contains(rg.isEmpty ? -1 : rg.last);
       switch (al) {
         case Allineamento.centro:
-          x = (larghezza - totale) / 2;
+          x = x0 + (larghezzaRiga - totale) / 2;
         case Allineamento.destra:
-          x = larghezza - totale;
+          x = x0 + larghezzaRiga - totale;
         case Allineamento.giustificato:
-          if (!ultima && rg.length > 1) extra = (larghezza - totale) / (rg.length - 1);
+          if (!ultima && rg.length > 1) extra = (larghezzaRiga - totale) / (rg.length - 1);
         case Allineamento.sinistra:
           break;
       }
@@ -541,15 +671,18 @@ extension ModificaTesto on PdfDocumento {
           final inclina = f.fintoCorsivo ? 0.21 : 0.0;
           final a = ux, b = uy, cc = vx + ux * inclina, d = vy + uy * inclina;
           c.write('BT /${f.risorsa} ${formatoNumero(s.dimensione)} Tf ${s.colore.riempimento} ');
+          if (op.spaziatura != 0) c.write('${formatoNumero(op.spaziatura)} Tc ');
+          if ((op.scala - 100).abs() > 0.01) c.write('${formatoNumero(op.scala)} Tz ');
           if (f.fintoGrassetto) c.write('2 Tr ${s.colore.tratto} ${formatoNumero(s.dimensione / 32)} w ');
           c.write('${formatoNumero(a)} ${formatoNumero(b)} ${formatoNumero(cc)} ${formatoNumero(d)} ${formatoNumero(px)} ${formatoNumero(py)} Tm ');
           c.write(latinoDa(f.codifica(pz.testo)));
           c.writeln(' Tj ET');
-          x += f.larghezza(pz.testo, s.dimensione);
+          x += largPezzo(pz);
         }
         if (k < rg.length - 1) x += spazio(parole[rg[k]]) + extra;
       }
       y += interlinea;
+      if (ultima && r < righe.length - 1) y += op.spazioDopo;
     }
     p.aggiungiContenuto(Uint8List.fromList(c.toString().codeUnits));
   }
